@@ -25,6 +25,25 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Restore signing keystore
+        id: signing-keystore-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/nazarick.keystore
+          key: nazarick-signing-keystore-v1
+      - name: Create signing keystore if missing
+        if: steps.signing-keystore-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/nazarick.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/nazarick.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+      - name: Save signing keystore
+        if: steps.signing-keystore-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/nazarick.keystore
+          key: nazarick-signing-keystore-v1
       - name: Install Android SDK and NDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.0" "build-tools;$BUILD_TOOLS" "ndk;$NDK_VERSION"
@@ -42,9 +61,8 @@ jobs:
         run: |
           npm run tauri -- android build --apk --target aarch64 --ci
           UNSIGNED_APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
-          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign" -p 4 "$UNSIGNED_APK" "$RUNNER_TEMP/nazarick-arm64-aligned.apk"
-          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/debug.keystore" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$RUNNER_TEMP/nazarick-arm64.apk" "$RUNNER_TEMP/nazarick-arm64-aligned.apk"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/nazarick.keystore" --ks-pass pass:android --key-pass pass:android --out "$RUNNER_TEMP/nazarick-arm64.apk" "$RUNNER_TEMP/nazarick-arm64-aligned.apk"
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/nazarick-arm64.apk"
           ls -lh "$RUNNER_TEMP/nazarick-arm64.apk"
       - uses: actions/upload-artifact@v7
