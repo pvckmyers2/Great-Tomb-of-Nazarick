@@ -1,0 +1,23 @@
+{
+  "name": "nazarick",
+  "private": true,
+  "version": "0.6.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/generate-nazarick-assets.mjs && tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "assets": "node scripts/generate-nazarick-assets.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.12.5",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.5",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  },
+  "description": "Great Tomb of Nazarick \u2014 Meja Dewan Albedo dan Demiurge"
+}
