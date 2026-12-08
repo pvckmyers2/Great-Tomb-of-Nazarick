@@ -11459,3 +11459,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg.member-albedo .group-bubble *{color:#1C1910!important}
 .group-msg.member-demiurge .group-bubble{background:linear-gradient(180deg,#2A1A3A,#171126)!important;color:#EDE8FF!important}
 .group-msg.member-demiurge .group-bubble *{color:#EDE8FF!important}
+.group-msg.member-albedo .group-bubble{background:linear-gradient(180deg,#FFFBEB,#F5F1E6)!important;color:#1C1910!important}
+.group-msg.member-albedo .group-bubble *{color:#1C1910!important}
+.group-msg.member-demiurge .group-bubble{background:linear-gradient(180deg,#2A1A3A,#171126)!important;color:#EDE8FF!important}
+.group-msg.member-demiurge .group-bubble *{color:#EDE8FF!important}
