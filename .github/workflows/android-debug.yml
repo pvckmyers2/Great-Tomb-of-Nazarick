@@ -31,7 +31,7 @@ jobs:
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
@@ -40,11 +40,12 @@ jobs:
       - run: npm run tauri -- android init --ci --skip-targets-install
       - name: Build debug APK
         run: |
-          npm run tauri -- android build --debug --apk --ci
-          cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk "$RUNNER_TEMP/nazarick-debug.apk"
-          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/nazarick-debug.apk"
+          npm run tauri -- android build --debug --apk --target aarch64 --ci
+          cp "$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)" "$RUNNER_TEMP/nazarick-arm64-debug.apk"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/nazarick-arm64-debug.apk"
+          ls -lh "$RUNNER_TEMP/nazarick-arm64-debug.apk"
       - uses: actions/upload-artifact@v7
         with:
-          name: nazarick-debug-apk
-          path: ${{ runner.temp }}/nazarick-debug.apk
+          name: nazarick-arm64-debug-apk
+          path: ${{ runner.temp }}/nazarick-arm64-debug.apk
           if-no-files-found: error
