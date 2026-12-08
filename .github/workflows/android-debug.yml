@@ -38,14 +38,17 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run tauri -- android init --ci --skip-targets-install
-      - name: Build debug APK
+      - name: Build optimized APK
         run: |
-          npm run tauri -- android build --debug --apk --target aarch64 --ci
-          cp "$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)" "$RUNNER_TEMP/nazarick-arm64-debug.apk"
-          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/nazarick-arm64-debug.apk"
-          ls -lh "$RUNNER_TEMP/nazarick-arm64-debug.apk"
+          npm run tauri -- android build --apk --target aarch64 --ci
+          UNSIGNED_APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign" -p 4 "$UNSIGNED_APK" "$RUNNER_TEMP/nazarick-arm64-aligned.apk"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/debug.keystore" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$RUNNER_TEMP/nazarick-arm64.apk" "$RUNNER_TEMP/nazarick-arm64-aligned.apk"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/nazarick-arm64.apk"
+          ls -lh "$RUNNER_TEMP/nazarick-arm64.apk"
       - uses: actions/upload-artifact@v7
         with:
-          name: nazarick-arm64-debug-apk
-          path: ${{ runner.temp }}/nazarick-arm64-debug.apk
+          name: nazarick-arm64-apk
+          path: ${{ runner.temp }}/nazarick-arm64.apk
           if-no-files-found: error
