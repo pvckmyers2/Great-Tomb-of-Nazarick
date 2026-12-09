@@ -511,6 +511,9 @@ export function tBackend(source: string): string {
       return formatter(...match);
     }
   }
+  if (language === "id") {
+    return "Terjadi kendala. Periksa akun terkait, lalu coba lagi.";
+  }
   return source;
 }
 

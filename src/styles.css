@@ -11654,3 +11654,11 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 /* Kolom tulis pesan mobile: satu baris terbaca penuh, tidak terpotong */
 .mobile-shell .group-chat-input{min-height:42px;line-height:1.35;padding-top:10px;padding-bottom:10px}
 .mobile-shell .group-chat-input::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Tombol ke pesan terbaru saat membaca pesan lama */
+.naz-scroll-down-btn{position:fixed;right:16px;bottom:150px;z-index:60;padding:8px 14px;border-radius:999px;border:1px solid rgba(212,175,55,.75);background:linear-gradient(180deg,#2A1A3A,#171126);color:#F5F1E6;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.45);cursor:pointer}
+
+/* Bubble error: teks horizontal, tombol di bawahnya */
+.group-auth-card,.group-error-box{flex-direction:column;align-items:stretch;justify-content:flex-start;min-width:min(260px,72vw)}
+.group-auth-card>span,.group-error-box>span{min-width:0;white-space:normal;word-break:normal;overflow-wrap:break-word;line-height:1.5}
+.group-error-ops{flex-wrap:wrap;flex-shrink:1}

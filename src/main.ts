@@ -2021,6 +2021,7 @@ let newTopicConfirmGroupId: string | null = null;
 type ChatScrollState = {
   scrollTop: number;
   atBottom: boolean;
+  userHold?: boolean;
 };
 const chatScrollStates: Record<string, ChatScrollState> = {};
 const forceChatScrollBottomKeys = new Set<string>();
@@ -4571,7 +4572,41 @@ function setChatScrollTopProgrammatically(
     chatScrollStates[key] = {
       scrollTop: atBottom ? msgEl.scrollTop : targetTop,
       atBottom,
+      userHold: atBottom ? false : chatScrollStates[key]?.userHold,
     };
+  }
+}
+
+function syncChatScrollDownButton(msgEl: HTMLElement): void {
+  const key = msgEl.dataset.chatScrollKey;
+  const parent = msgEl.parentElement;
+  if (!key || !parent) return;
+  let btn = parent.querySelector<HTMLButtonElement>(
+    `.naz-scroll-down-btn[data-chat-scroll-key="${CSS.escape(key)}"]`
+  );
+  const saved = chatScrollStates[key];
+  const show = Boolean(saved && (saved.userHold || !saved.atBottom));
+  if (!show) {
+    btn?.remove();
+    return;
+  }
+  if (!btn) {
+    btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "naz-scroll-down-btn";
+    btn.dataset.chatScrollKey = key;
+    btn.textContent = "\u2193 Pesan baru";
+    btn.setAttribute("aria-label", "Ke pesan terbaru");
+    btn.addEventListener("click", () => {
+      const el = document.querySelector<HTMLElement>(
+        `.group-messages[data-chat-scroll-key="${CSS.escape(key)}"]`
+      );
+      if (!el) return;
+      chatScrollStates[key] = { scrollTop: el.scrollHeight, atBottom: true, userHold: false };
+      setChatScrollTopProgrammatically(el, el.scrollHeight, true);
+      syncChatScrollDownButton(el);
+    });
+    parent.appendChild(btn);
   }
 }
 
@@ -4582,7 +4617,7 @@ function reconcileChatScrollAfterMediaLoad(imgEl: HTMLElement): void {
   if (!key) return;
   const saved = chatScrollStates[key];
   const forceBottom = forceChatScrollBottomKeys.has(key);
-  if (forceBottom || !saved || saved.atBottom) {
+  if (forceBottom || !saved || (saved.atBottom && !saved.userHold)) {
     setChatScrollTopProgrammatically(msgEl, msgEl.scrollHeight, true);
   } else if (msgEl.dataset.userScrolled !== "1") {
     setChatScrollTopProgrammatically(msgEl, saved.scrollTop, false);
@@ -4593,12 +4628,28 @@ function bindChatMessageScrollTracking(): void {
   document.querySelectorAll<HTMLElement>(".group-messages[data-chat-scroll-key]").forEach((msgEl) => {
     const key = msgEl.dataset.chatScrollKey;
     if (!key) return;
-    const markUserIntent = () => {
+    const holdForReading = () => {
       msgEl.dataset.userInteracted = "1";
+      msgEl.dataset.userScrolled = "1";
+      chatScrollStates[key] = {
+        scrollTop: msgEl.scrollTop,
+        atBottom: false,
+        userHold: true,
+      };
+      forceChatScrollBottomKeys.delete(key);
+      syncChatScrollDownButton(msgEl);
     };
-    msgEl.addEventListener("wheel", markUserIntent, { passive: true });
-    msgEl.addEventListener("touchstart", markUserIntent, { passive: true });
-    msgEl.addEventListener("pointerdown", markUserIntent, { passive: true });
+    msgEl.addEventListener("wheel", (ev) => {
+      if (ev.deltaY < 0) holdForReading();
+    }, { passive: true });
+    msgEl.addEventListener("touchstart", (ev) => {
+      msgEl.dataset.touchStartY = String(ev.touches[0]?.clientY ?? 0);
+    }, { passive: true });
+    msgEl.addEventListener("touchmove", (ev) => {
+      const startY = Number(msgEl.dataset.touchStartY ?? 0);
+      const y = ev.touches[0]?.clientY ?? startY;
+      if (y - startY > 6) holdForReading();
+    }, { passive: true });
     msgEl.addEventListener("scroll", () => {
       const expectedRaw = msgEl.dataset.progScrollExpected;
       if (
@@ -4615,11 +4666,14 @@ function bindChatMessageScrollTracking(): void {
       chatScrollStates[key] = {
         scrollTop: msgEl.scrollTop,
         atBottom,
+        userHold: atBottom ? false : chatScrollStates[key]?.userHold,
       };
       if (!atBottom) {
         forceChatScrollBottomKeys.delete(key);
       }
+      syncChatScrollDownButton(msgEl);
     });
+    syncChatScrollDownButton(msgEl);
   });
 
   document.querySelectorAll<HTMLImageElement>(".group-messages img.group-media-img").forEach((img) => {
@@ -4654,7 +4708,8 @@ function saveChatMessageScrollPositions(): void {
     const atBottom = msgEl.scrollHeight - msgEl.scrollTop - msgEl.clientHeight <= 64;
     chatScrollStates[key] = {
       scrollTop: msgEl.scrollTop,
-      atBottom,
+      atBottom: chatScrollStates[key]?.userHold ? false : atBottom,
+      userHold: atBottom && !chatScrollStates[key]?.userHold ? false : chatScrollStates[key]?.userHold,
     };
   });
 }
@@ -4665,7 +4720,8 @@ function restoreChatMessageScrollPositions(): void {
     if (!key) return;
     const saved = chatScrollStates[key];
     const forceBottom = forceChatScrollBottomKeys.has(key);
-    if (forceBottom || !saved || saved.atBottom) {
+    if (forceBottom || !saved || (saved.atBottom && !saved.userHold)) {
+      if (forceBottom && saved) saved.userHold = false;
       setChatScrollTopProgrammatically(msgEl, msgEl.scrollHeight, true);
       if (forceBottom && msgEl.clientHeight > 0) {
         forceChatScrollBottomKeys.delete(key);
@@ -4675,6 +4731,7 @@ function restoreChatMessageScrollPositions(): void {
           if (
             msgEl.isConnected &&
             msgEl.dataset.userScrolled !== "1" &&
+            !chatScrollStates[key]?.userHold &&
             (chatScrollStates[key]?.atBottom ?? true) &&
             msgEl.scrollHeight - msgEl.scrollTop - msgEl.clientHeight > 2
           ) {
@@ -4685,6 +4742,7 @@ function restoreChatMessageScrollPositions(): void {
     } else {
       setChatScrollTopProgrammatically(msgEl, saved.scrollTop, false);
     }
+    syncChatScrollDownButton(msgEl);
   });
   if (pendingScrollMessageId) {
     const targetId = pendingScrollMessageId;
