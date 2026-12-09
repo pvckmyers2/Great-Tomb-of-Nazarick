@@ -9031,7 +9031,7 @@ function nazAddTask(text: string, source?: string, createdAtMs?: number, msgKey?
     assignee: fields?.assignee, deadline: fields?.deadline, title: fields?.title,
     decisionSource: fields?.decisionSource, evidenceUrl: fields?.evidenceUrl,
     createdBy: fields?.createdBy, confirmedBy: fields?.confirmedBy,
-    audit: fields?.audit ?? [{ atMs: Date.now(), actor: fields?.confirmedBy ?? fields?.createdBy ?? "Sistem", action: "Tugas dibuat" }] });
+    audit: fields?.audit ?? [{ atMs: createdAtMs && createdAtMs > 0 ? createdAtMs : Date.now(), actor: fields?.confirmedBy ?? fields?.createdBy ?? "Sistem", action: "Tugas dibuat" }] });
   nazSaveTasks(entries);
   if (msgKey) nazMarkTaskSeen(msgKey);
   return true;
@@ -9110,7 +9110,7 @@ function nazTryAutoCompleteTask(msg: GroupChatMessage, senderName: string): bool
   nazSaveTasks(entries.map((e) => e.id === best.e.id
     ? { ...e, status: targetStatus, done: targetStatus === "selesai-terverifikasi" ? true : undefined,
         evidenceUrl: evidence ?? e.evidenceUrl,
-        audit: [...(e.audit ?? []), { atMs: Date.now(), actor, action: `Status menjadi ${NAZ_TASK_STATUS_LABELS[targetStatus]}` }] }
+        audit: [...(e.audit ?? []), { atMs: msg.createdAtMs && msg.createdAtMs > 0 ? msg.createdAtMs : Date.now(), actor, action: `Status menjadi ${NAZ_TASK_STATUS_LABELS[targetStatus]}` }] }
     : e));
   return true;
 }
@@ -9174,7 +9174,7 @@ const NAZ_PROGRESS_STATUS_LABELS: Record<NazProgressStatus, string> = {
   "menunggu-bukti": "Menunggu bukti",
   "selesai": "Selesai",
 };
-type NazProgressSubtask = { member: string; task: string; status: NazProgressStatus; evidenceUrl?: string };
+type NazProgressSubtask = { member: string; task: string; status: NazProgressStatus; evidenceUrl?: string; updatedAtMs?: number };
 type NazProgressProject = { id: string; name: string; coordinator: string; updatedAtMs: number; subtasks: NazProgressSubtask[] };
 function nazProgressStatusOf(it: NazTaskEntry): NazProgressStatus {
   const st = nazTaskStatus(it);
@@ -9183,6 +9183,18 @@ function nazProgressStatusOf(it: NazTaskEntry): NazProgressStatus {
   if (st === "berjalan" || st === "menunggu-keputusan") return "sedang-dikerjakan";
   return "belum-mulai";
 }
+// Cap "Update terakhir" mengikuti waktu status terbaru, bukan waktu
+// seed/kartu dibuat: audit perubahan status terakhir, atau waktu tugas
+// bila status awalnya sudah bukan Belum mulai. Belum mulai tanpa laporan
+// status tidak punya cap (0).
+function nazTaskStatusUpdatedAtMs(it: NazTaskEntry): number {
+  const statusAudit = (it.audit ?? []).filter((a) => /^Status menjadi/.test(a.action)).map((a) => a.atMs || 0);
+  if (statusAudit.length) return Math.max(...statusAudit);
+  return nazTaskStatus(it) !== "belum-mulai" ? (it.createdAtMs || 0) : 0;
+}
+function nazProgressPercent(done: number, total: number): number {
+  return total > 0 ? Math.round((done / total) * 100) : 0;
+}
 function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
   // Kartu contoh PR ARSIP/TUGAS sesuai pembagian resmi Albedo 00:49 WIB.
   // Status yang belum terbukti tidak dikarang selesai.
@@ -9190,10 +9202,11 @@ function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
     id: "pr-arsip-tugas",
     name: "PR ARSIP/TUGAS",
     coordinator: "Albedo",
-    updatedAtMs: Date.parse("2026-12-10T00:59:00+07:00"),
+    updatedAtMs: 0,
     subtasks: [
       { member: "Titus Annaeus Secundus", task: "Siapkan contoh entri ARSIP utuh hasil kurasi dan periksa isi ARSIP", status: "belum-mulai" },
       { member: "Demiurge", task: "Rancang dan bangun perbaikan ARSIP/TUGAS di app", status: "menunggu-bukti",
+        updatedAtMs: Date.parse("2026-12-10T00:54:00+07:00"),
         evidenceUrl: "https://github.com/pvckmyers2/Great-Tomb-of-Nazarick/commit/8fc66e8" },
       { member: "Yuri Alpha", task: "Catat pelaksanaan PR di notulen dan siapkan daftar entri yang perlu dikurasi", status: "belum-mulai" },
       { member: "CZ", task: "Periksa teknis tampilan kartu TUGAS dan entri ARSIP", status: "belum-mulai" },
@@ -9204,7 +9217,7 @@ function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
   const real = tasks.filter(nazIsRealTaskEntry);
   const others = new Map<string, NazProgressProject>();
   for (const it of real) {
-    const updated = Math.max(it.createdAtMs || 0, ...(it.audit ?? []).map((a) => a.atMs || 0));
+    const updated = nazTaskStatusUpdatedAtMs(it);
     const evidence = it.evidenceUrl?.trim() || it.text.match(/https?:\/\/[^\s)]+/)?.[0]?.replace(/[.,;]+$/, "");
     // Laporan/penugasan PR ARSIP/TUGAS memperbarui kartu contoh di atas.
     if (/PR\s+ARSIP|ARSIP\s*\/\s*TUGAS|kurasi\s+ARSIP|entri\s+utuh/i.test(it.text)) {
@@ -9214,7 +9227,7 @@ function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
         const st = nazProgressStatusOf(it);
         if (rank(st) > rank(sub.status)) sub.status = st;
         if (evidence && rank(st) >= rank(sub.status)) sub.evidenceUrl = evidence;
-        if (updated > seed.updatedAtMs) seed.updatedAtMs = updated;
+        if (updated > (sub.updatedAtMs ?? 0)) sub.updatedAtMs = updated;
       }
       continue;
     }
@@ -9226,32 +9239,40 @@ function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
       project = { id: `progres-${key.replace(/[^a-z0-9]+/g, "-")}`, name, coordinator: "Albedo", updatedAtMs: 0, subtasks: [] };
       others.set(key, project);
     }
-    if (updated > project.updatedAtMs) project.updatedAtMs = updated;
     const members = nazTaskAssignees(it);
     for (const member of members.length ? members : ["Belum tercatat"]) {
-      project.subtasks.push({ member, task: nazTaskContentSummary(it), status: nazProgressStatusOf(it), evidenceUrl: evidence });
+      project.subtasks.push({ member, task: nazTaskContentSummary(it), status: nazProgressStatusOf(it), evidenceUrl: evidence, updatedAtMs: updated });
     }
+  }
+  for (const project of [seed, ...others.values()]) {
+    project.updatedAtMs = Math.max(0, ...project.subtasks.map((x) => x.updatedAtMs ?? 0));
   }
   return [seed, ...[...others.values()].sort((a, b) => b.updatedAtMs - a.updatedAtMs)];
 }
-function renderMobileNazProgressTab(): string {
+function renderMobileNazProgressTab(state: ManagerSnapshot): string {
+  // Auto-refresh tiap menu dibuka: proses pesan grup terbaru menjadi
+  // status tugas, lalu baca ulang daftar tugasnya.
+  for (const group of state.groupChats) {
+    nazAutoTaskGroupMessages(group.id, group.name, group.messages, (m) => resolveGroupMessageSenderName(state, m));
+  }
   nazMigrateLegacyProposalsToAutoTasks();
   const projects = nazProgressProjects(nazTaskList());
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
       <div class="naz-head-text"><div class="naz-page-title naz-progress-title">PROGRES NAZARICK</div><div class="naz-page-sub">Status pengerjaan PR/proyek</div></div>
+      <button class="naz-board-refresh-btn" id="naz-progress-refresh-btn" type="button" aria-label="Refresh progres" title="Refresh progres">${ICON_REFRESH}<span>Refresh</span></button>
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
       <div class="naz-filter-note">Progres tercatat otomatis dari penugasan Albedo/Commander dan laporan anggota. Salim-sama cukup mengecek.</div>
       ${projects.map((p) => {
         const done = p.subtasks.filter((x) => x.status === "selesai").length;
-        const pct = p.subtasks.length ? Math.round((done / p.subtasks.length) * 100) : 0;
+        const pct = nazProgressPercent(done, p.subtasks.length);
         return `<div class="naz-list-item naz-progress-item"><div class="naz-archive-main">
           <div class="naz-archive-meta">Koordinator: ${escapeHtml(p.coordinator)} • Update terakhir: ${escapeHtml(nazFormatArchiveDate(p.updatedAtMs))}</div>
           <div class="naz-progress-name">${escapeHtml(p.name)}</div>
-          <div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge">${done} dari ${p.subtasks.length} sub-tugas selesai</span></div>
-          <div class="naz-progress-bar" role="img" aria-label="${done} dari ${p.subtasks.length} sub-tugas selesai"><span style="width:${pct}%"></span></div>
+          <div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge">${done} dari ${p.subtasks.length} sub-tugas selesai (${pct}%)</span></div>
+          <div class="naz-progress-bar" role="img" aria-label="${done} dari ${p.subtasks.length} sub-tugas selesai (${pct}%)"><span style="width:${pct}%"></span></div>
           <div class="naz-progress-subs">${p.subtasks.map((x) => `<div class="naz-progress-sub">
             <div class="naz-progress-sub-main"><span class="naz-progress-member">${escapeHtml(x.member)}</span><span class="naz-progress-task">${escapeHtml(x.task)}</span>${x.evidenceUrl && /^https?:\/\//.test(x.evidenceUrl) ? `<a class="naz-task-evidence" href="${escapeHtml(x.evidenceUrl)}" target="_blank" rel="noreferrer">Bukti</a>` : ""}</div>
             <span class="naz-task-status st-progress-${x.status}">${escapeHtml(NAZ_PROGRESS_STATUS_LABELS[x.status])}</span>
@@ -11948,7 +11969,7 @@ function render(): void {
             : mobileTab === "tasks"
               ? renderMobileNazListTab("tasks")
               : mobileTab === "progress"
-                ? renderMobileNazProgressTab()
+                ? renderMobileNazProgressTab(snapshot)
                 : mobileTab === "archive"
                 ? renderMobileNazListTab("archive")
                 : renderMobileContactsTab(snapshot);
@@ -12214,6 +12235,12 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       nazBoardRefreshing = false;
       rerenderPreservingScroll();
     }
+  });
+  document.querySelector("#naz-progress-refresh-btn")?.addEventListener("click", () => {
+    // Baca ulang status terbaru: render PROGRES memproses pesan grup
+    // terbaru dan membaca ulang daftar tugas.
+    rerenderPreservingScroll();
+    showInlineNotice("Progres diperbarui");
   });
   document.querySelector("#naz-task-filter-toggle")?.addEventListener("click", () => {
     nazTaskFilterOpen = !nazTaskFilterOpen;
