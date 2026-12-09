@@ -53,6 +53,22 @@ function interpolate(message: string, values: MessageValue[]): string {
 }
 
 export function t(source: string, ...values: MessageValue[]): string {
+  if (language !== "zh-CN") {
+    const stagePatterns: Array<[RegExp, string]> = language === "id"
+      ? [
+          [/^指挥派单\s*·\s*R(\d+)$/, "Pembagian tugas · R$1"],
+          [/^指挥汇总\s*·\s*R(\d+)$/, "Ringkasan tugas · R$1"],
+          [/^A2A 接力\s*#(\d+)$/, "A2A Relay #$1"],
+        ]
+      : [
+          [/^指挥派单\s*·\s*R(\d+)$/, "Commander Dispatch · R$1"],
+          [/^指挥汇总\s*·\s*R(\d+)$/, "Commander Summary · R$1"],
+          [/^A2A 接力\s*#(\d+)$/, "A2A Relay #$1"],
+        ];
+    for (const [pattern, replacement] of stagePatterns) {
+      if (pattern.test(source)) return interpolate(source.replace(pattern, replacement), values);
+    }
+  }
   const message = language === "id" ? (idTranslations[source] ?? translations[source] ?? source) : language === "en" && Object.hasOwn(translations, source) ? translations[source] : source;
   return interpolate(message, values);
 }
@@ -461,6 +477,7 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
   [/^读取缓存媒体失败[:：]\s*(.*)$/, (_, err) => `Failed to read cached media: ${tBackend(err)}`],
   [/^保存文件失败[:：]\s*(.*)$/, (_, err) => `Failed to save file: ${tBackend(err)}`],
   [/^指挥派单\s*·\s*R(\d+)$/, (_, r) => `Commander Dispatch · R${r}`],
+  [/^指挥汇总\s*·\s*R(\d+)$/, (_, r) => `Commander Summary · R${r}`],
   [/^已将\s*(\d+)\s*个账号切换为原生轻量模式$/, (_, n) => `Switched ${n} accounts to native lightweight mode`],
   [/^已将\s*(\d+)\s*个账号切回网页端模式$/, (_, n) => `Switched ${n} accounts back to web view mode`],
 ];
