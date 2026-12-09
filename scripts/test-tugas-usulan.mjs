@@ -99,4 +99,31 @@ assert.equal(explicit[1], "Diputuskan oleh: Salim-sama");
 assert(explicit[3].startsWith("Tindak lanjut: Tindak lanjut: Demiurge"));
 assert(src.includes("nazArchiveDecisionPoints(e.text, e.source, e.createdAtMs)"));
 
+
+// Rangkuman TUGAS mirip ARSIP: poin berlabel, bukan chat mentah panjang.
+const summaryCode = slice("function nazTaskContentSummary", "// Model ARSIP Titus/Albedo")
+  .replace(/function nazTaskContentSummary\(it: NazTaskEntry\): string/g, "function nazTaskContentSummary(it)")
+  .replace(/function nazTaskSummaryPoints\(it: NazTaskEntry\): string\[\]/g, "function nazTaskSummaryPoints(it)")
+  .replace(/\(line: string\)/g, "(line)")
+  .replace(/\(x: string, max: number\)/g, "(x, max)");
+const longAssignment = `Yuri Alpha: mengecek Gmail dan memperbarui isi laporannya ${"dengan rincian panjang ".repeat(30)}`;
+const { nazTaskSummaryPoints } = new Function(
+  "nazStrictTaskLines", "nazAssignmentLines", "nazTaskNamesIn", "NAZ_TASK_VERBS",
+  "nazTaskTitle", "nazTaskAssignees", "nazTaskStatus", "NAZ_TASK_STATUS_LABELS",
+  `${summaryCode}; return { nazTaskSummaryPoints };`
+)(
+  () => [], () => [longAssignment], () => ["Yuri Alpha"], "mengecek|memperbarui",
+  () => "Judul cadangan", () => ["Yuri Alpha"], () => "belum-mulai",
+  { "belum-mulai": "Belum mulai" });
+const summary = nazTaskSummaryPoints({ text: longAssignment });
+assert.equal(summary.length, 4);
+assert(summary[0].startsWith("Tugas: Mengecek Gmail dan memperbarui isi laporannya"));
+assert(summary[0].length <= 248, "isi tugas harus dirangkum, bukan pesan panjang mentah");
+assert.equal(summary[1], "Penanggung jawab: Yuri Alpha");
+assert.equal(summary[2], "Tenggat: Belum tercatat");
+assert.equal(summary[3], "Status: Belum mulai");
+// Teks asli tugas otomatis disimpan utuh untuk audit/pencarian.
+assert(src.includes("nazAddTask(text, `${groupName} • ${senderName}`"));
+assert(src.includes("nazTaskSummaryPoints(it).map"));
+
 console.log("test-tugas-otomatis: semua lolos");
