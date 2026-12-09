@@ -24940,6 +24940,10 @@ impl SessionManager {
   ) -> (bool, Vec<AccountKey>) {
     let sorted_aliases = Self::build_member_mention_tokens(members);
 
+    // Panggilan semua anggota tanpa "@": "seluruh anggota Dewan",
+    // "semua anggota", "semuanya", "pasukan" sebagai sapaan/panggilan
+    // (mis. jawaban Titus "@Demiurge dan seluruh anggota Dewan").
+    let mut mention_all = Self::is_all_members_call(content);
     let mut mentioned = Vec::new();
     for (idx, ch) in content.char_indices() {
       if ch != '@' {
@@ -24958,7 +24962,8 @@ impl SessionManager {
         || after.starts_with("全体")
         || after.starts_with("所有人")
       {
-        return (true, Vec::new());
+        mention_all = true;
+        continue;
       }
       if let Some(end) = Self::starts_with_ignore_case(after, "all") {
         if !after[end..]
@@ -24966,7 +24971,8 @@ impl SessionManager {
           .next()
           .is_some_and(|next| next.is_ascii_alphanumeric() || next == '_' || next == '-')
         {
-          return (true, Vec::new());
+          mention_all = true;
+          continue;
         }
       }
       for (key, alias) in &sorted_aliases {
@@ -24990,7 +24996,104 @@ impl SessionManager {
         }
       }
     }
-    (false, mentioned)
+    (mention_all, mentioned)
+  }
+
+  /// Panggilan ke semua anggota room tanpa "@" (protokol Dewan Nazarick):
+  /// "seluruh anggota Dewan", "semua anggota", "semuanya", dan "pasukan"
+  /// sebagai sapaan/penerima pesan dikenali sebagai panggilan semua.
+  /// Pertanyaan status pasukan/berkumpul bukan panggilan semua (dijawab
+  /// Albedo), dan pemakaian deklaratif seperti "semuanya sudah selesai"
+  /// atau "status pasukan aman" tidak memanggil siapa pun.
+  #[cfg_attr(not(desktop), allow(dead_code))]
+  fn is_all_members_call(content: &str) -> bool {
+    // Kemunculan frasa dengan batas kata di kedua sisi.
+    fn occurrences<'a>(content: &'a str, phrase: &str) -> Vec<(usize, usize)> {
+      let mut out = Vec::new();
+      for (idx, _) in content.char_indices() {
+        let prev_ok = idx == 0
+          || !content[..idx]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric());
+        if !prev_ok {
+          continue;
+        }
+        if let Some(end) = SessionManager::starts_with_ignore_case(&content[idx..], phrase) {
+          let after = &content[idx + end..];
+          if !after
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric())
+          {
+            out.push((idx, idx + end));
+          }
+        }
+      }
+      out
+    }
+    fn word_before(content: &str, idx: usize) -> String {
+      content[..idx]
+        .trim_end()
+        .trim_end_matches(['@', ',', ':', ';'])
+        .split(|c: char| !c.is_alphabetic())
+        .next_back()
+        .unwrap_or("")
+        .to_lowercase()
+    }
+    fn word_after(content: &str, end: usize) -> String {
+      content[end..]
+        .trim_start()
+        .trim_start_matches([',', ':', ';'])
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_alphabetic())
+        .collect::<String>()
+        .to_lowercase()
+    }
+    const ADDRESS_BEFORE: &[&str] = &[
+      "dan", "kepada", "untuk", "hai", "wahai", "bagi", "ke", "para",
+    ];
+    const COMMAND_AFTER: &[&str] = &[
+      "jawab", "menjawab", "laporkan", "laporan", "hadir", "menghadap",
+      "berkumpul", "dengarkan", "perhatikan", "siap", "tolong", "cek",
+      "periksa", "sampaikan", "catat", "mulai", "lanjutkan", "berhenti",
+    ];
+    // "seluruh anggota ..." / "semua anggota ..." sebagai penerima pesan
+    // selalu panggilan semua, kecuali dinegasikan ("tidak/bukan semua
+    // anggota ...").
+    for phrase in ["seluruh anggota", "semua anggota"] {
+      for (idx, _) in occurrences(content, phrase) {
+        let before = word_before(content, idx);
+        if before != "tidak" && before != "bukan" && before != "tak" {
+          return true;
+        }
+      }
+    }
+    // "semuanya" / "pasukan": hanya sebagai sapaan (awal pesan), penerima
+    // ("dan/kepada semuanya"), atau diikuti kata perintah. Pertanyaan
+    // status pasukan/berkumpul tetap urusan Albedo, bukan panggilan semua.
+    if Self::is_troop_status_question(content) {
+      return false;
+    }
+    for phrase in ["semuanya", "pasukan"] {
+      for (idx, end) in occurrences(content, phrase) {
+        let at_start = content[..idx].trim().trim_matches('@').trim().is_empty();
+        let rest = content[end..].trim_start();
+        let vocative = at_start
+          && (rest.is_empty()
+            || rest.starts_with(',')
+            || rest.starts_with(':')
+            || COMMAND_AFTER.contains(&word_after(content, end).as_str()));
+        if vocative
+          || ADDRESS_BEFORE.contains(&word_before(content, idx).as_str())
+          || COMMAND_AFTER.contains(&word_after(content, end).as_str())
+        {
+          return true;
+        }
+      }
+    }
+    false
   }
 
 
@@ -27967,7 +28070,7 @@ impl SessionManager {
         .join("、");
       if !other_names.is_empty() {
         user_sections.push(format!(
-          "[Aturan A2A Relay]\nDiskusi A2A boleh berlanjut sampai selesai atau keputusan tercapai. Bila perlu meneruskan ke anggota lain, cantumkan @nama lengkapnya di akhir jawaban (pilihan: {other_names}); bila tidak perlu, jangan menulis @. Hindari mengulang isi yang sama tanpa kemajuan; bila keputusan sudah tercapai, berhenti dan minta keputusan Salim-sama. Sebagai pengaman anti-putaran, relay berhenti setelah {A2A_RELAY_SAFEGUARD_TURNS} giliran relay."
+          "[Aturan A2A Relay]\nDiskusi A2A boleh berlanjut sampai selesai atau keputusan tercapai. Bila perlu meneruskan ke anggota lain, cantumkan @nama lengkapnya di akhir jawaban (pilihan: {other_names}); untuk memanggil semua anggota room tulis \"seluruh anggota Dewan\" (atau \"semua anggota\"/\"semuanya\"/\"pasukan\"), dan tiap anggota kebagian giliran menjawab sekali; bila tidak perlu, jangan menulis @. Hindari mengulang isi yang sama tanpa kemajuan; bila keputusan sudah tercapai, berhenti dan minta keputusan Salim-sama. Sebagai pengaman anti-putaran, relay berhenti setelah {A2A_RELAY_SAFEGUARD_TURNS} giliran relay."
         ));
       }
     }
@@ -30979,12 +31082,21 @@ impl SessionManager {
     max_per_hop: usize,
   ) -> Vec<AccountKey> {
     let (mention_all, mentioned) = Self::parse_at_mentions(reply_text, eligible_members);
-    let candidates: Vec<AccountKey> = if mention_all {
-      eligible_members.iter().map(|(k, _)| k.clone()).collect()
-    } else {
-      mentioned
-    };
-    candidates
+    if mention_all {
+      // Panggilan semua: tiap anggota room kebagian giliran menjawab
+      // sekali (selain pembicara), tidak dipotong batas per hop.
+      // Ledakan dicegah pengaman bersama di run_group_a2a_chain:
+      // anggaran 12 giliran relay, klaim anggota aktif, dan dedup
+      // prompt/jawaban yang sama.
+      let mut targets: Vec<AccountKey> = Vec::new();
+      for (k, _) in eligible_members {
+        if k != speaker && !visited.contains(k) && !targets.contains(k) {
+          targets.push(k.clone());
+        }
+      }
+      return targets;
+    }
+    mentioned
       .into_iter()
       .filter(|k| k != speaker && !visited.contains(k))
       .take(max_per_hop)
@@ -33192,6 +33304,61 @@ mod tests {
       ),
       vec![m2]
     );
+  }
+
+  #[test]
+  fn all_members_call_phrases_route_to_everyone_once() {
+    let mk = |n: u32, alias: &str| {
+      (
+        AccountKey {
+          provider_id: ProviderId::muse(),
+          uuid: format!("00000000-0000-4000-8000-{n:012}"),
+        },
+        alias.to_string(),
+      )
+    };
+    let members = vec![
+      mk(1, "Albedo"),
+      mk(2, "Demiurge"),
+      mk(3, "Titus Annaeus Secundus"),
+      mk(4, "CZ"),
+    ];
+    let call = SessionManager::is_all_members_call;
+    // Panggilan semua: frasa penerima/sapaan.
+    assert!(call("@Demiurge dan seluruh anggota Dewan, ada koreksi dari Salim-sama"));
+    assert!(call("Semua anggota, laporkan kondisi"));
+    assert!(call("Semuanya jawab pendek"));
+    assert!(call("Semuanya, menghadap"));
+    assert!(call("Pasukan, laporkan kondisi"));
+    assert!(call("Untuk pasukan: tetap siaga"));
+    // Bukan panggilan semua: status/deklaratif/negasi.
+    assert!(!call("Bagaimana status pasukan saat ini?"));
+    assert!(!call("Apakah semuanya sudah berkumpul?"));
+    assert!(!call("Semuanya sudah selesai dan tercatat"));
+    assert!(!call("Status pasukan aman, Salim-sama"));
+    assert!(!call("Tidak semua anggota hadir hari ini"));
+    assert!(!call("Demiurge, susun strategi"));
+    // Relay panggilan semua: semua selain pembicara, sekali tiap anggota,
+    // tidak dipotong batas 2 per hop.
+    let titus = members[2].0.clone();
+    let targets = SessionManager::select_a2a_relay_targets(
+      "@Demiurge dan seluruh anggota Dewan, ada koreksi",
+      &titus,
+      &members,
+      &[],
+      2,
+    );
+    assert_eq!(targets.len(), 3);
+    assert!(!targets.contains(&titus));
+    // Mention biasa tetap dibatasi per hop.
+    let one = SessionManager::select_a2a_relay_targets(
+      "lanjutkan @Demiurge",
+      &titus,
+      &members,
+      &[],
+      2,
+    );
+    assert_eq!(one, vec![members[1].0.clone()]);
   }
 
   #[cfg(desktop)]
