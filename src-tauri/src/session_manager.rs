@@ -24996,6 +24996,11 @@ impl SessionManager {
         }
       }
     }
+    // Penargetan Dewan: balasan/@nama menang atas "Semua anggota".
+    // Panggilan semua hanya berlaku bila tidak ada @nama anggota.
+    if !mentioned.is_empty() {
+      mention_all = false;
+    }
     (mention_all, mentioned)
   }
 
@@ -25228,101 +25233,11 @@ impl SessionManager {
   }
 
   #[cfg_attr(not(desktop), allow(dead_code))]
-  fn strip_routing_mentions(content: &str, members: &[(AccountKey, String)]) -> String {
-    let sorted_aliases: Vec<String> = Self::build_member_mention_tokens(members)
-      .into_iter()
-      .map(|(_, tok)| tok)
-      .collect();
-
-    let mut out = String::with_capacity(content.len());
-    let mut cursor = 0usize;
-    while cursor < content.len() {
-      let rest = &content[cursor..];
-      let Some(ch) = rest.chars().next() else {
-        break;
-      };
-      if ch != '@' {
-        out.push(ch);
-        cursor += ch.len_utf8();
-        continue;
-      }
-      let preceded_by_alnum = cursor > 0
-        && content[..cursor]
-          .chars()
-          .next_back()
-          .is_some_and(|prev| prev.is_ascii_alphanumeric());
-      if preceded_by_alnum {
-        out.push(ch);
-        cursor += ch.len_utf8();
-        continue;
-      }
-
-      let after = &content[cursor + 1..];
-      let mut matched_len: Option<usize> = None;
-      for kw in ["全体成员", "所有人", "全体"] {
-        if after.starts_with(kw) {
-          matched_len = Some(kw.len());
-          break;
-        }
-      }
-      if matched_len.is_none() {
-        if let Some(end) = Self::starts_with_ignore_case(after, "all") {
-          if !after[end..]
-            .chars()
-            .next()
-            .is_some_and(|next| next.is_ascii_alphanumeric() || next == '_' || next == '-')
-          {
-            matched_len = Some(end);
-          }
-        }
-      }
-      if matched_len.is_none() {
-        for alias in &sorted_aliases {
-          if let Some(end) = Self::starts_with_ignore_case(after, alias) {
-            let needs_ascii_boundary = alias
-              .chars()
-              .last()
-              .is_some_and(|c| c.is_ascii_alphanumeric());
-            if needs_ascii_boundary
-              && after[end..]
-                .chars()
-                .next()
-                .is_some_and(|next| next.is_ascii_alphanumeric())
-            {
-              continue;
-            }
-            matched_len = Some(end);
-            break;
-          }
-        }
-      }
-
-      if let Some(m_len) = matched_len {
-        cursor += 1 + m_len;
-        while let Some(sep) = content[cursor..].chars().next() {
-          if sep == ' ' || sep == '\t' || sep == '、' {
-            cursor += sep.len_utf8();
-          } else {
-            break;
-          }
-        }
-      } else {
-        out.push(ch);
-        cursor += ch.len_utf8();
-      }
-    }
-
-    let cleaned = out
-      .trim_start_matches(|c: char| {
-        c.is_whitespace() || matches!(c, '，' | ',' | '、' | '：' | ':')
-      })
-      .trim()
-      .to_string();
-    if cleaned.is_empty() {
-      content.trim().to_string()
-    } else {
-      cleaned
-    }
+  fn strip_routing_mentions(content: &str, _members: &[(AccountKey, String)]) -> String {
+    // Nama setelah @ tidak boleh hilang dari prompt/riwayat relay:
+    // token @nama dipertahankan apa adanya agar daftar anggota yang
+    // diteruskan tetap terbaca dan penargetan tidak berubah makna.
+    content.trim().to_string()
   }
 
   fn compute_group_knowledge_fingerprint(group: &GroupChatRecord, member: &AccountKey) -> u64 {
@@ -26586,24 +26501,18 @@ impl SessionManager {
               .await;
           });
         }
-        GroupWorkflowMode::A2aRelay => {
+        GroupWorkflowMode::A2aRelay | GroupWorkflowMode::FreeDiscussion => {
           let initial_visited: Vec<AccountKey> =
             dispatch_jobs.iter().map(|(_, k, _, _, _)| k.clone()).collect();
-          // Pengaman bersama satu diskusi A2A: berhenti hanya bila
-          // berulang tanpa kemajuan atau mencapai
-          // A2A_RELAY_SAFEGUARD_TURNS giliran relay.
+          // A2A Relay: pengaman bersama berhenti bila berulang tanpa
+          // kemajuan atau mencapai A2A_RELAY_SAFEGUARD_TURNS giliran.
+          // Diskusi Bebas: tanpa batas giliran (anggaran tidak dipakai).
           let relay_budget = Arc::new(AtomicUsize::new(0));
           let stop_notice_sent = Arc::new(AtomicBool::new(false));
           let seen_replies = Arc::new(std::sync::Mutex::new(HashSet::new()));
-          // Cegah dispatch ganda: satu anggota hanya boleh punya satu
-          // giliran A2A aktif, dan prompt relay yang sama tidak dikirim
+          // Cegah dispatch ganda: prompt relay yang sama tidak dikirim
           // dua kali ke anggota yang sama dalam satu diskusi.
-          let active_members = Arc::new(std::sync::Mutex::new(
-            dispatch_jobs
-              .iter()
-              .map(|(_, k, _, _, _)| k.uuid.clone())
-              .collect::<HashSet<_>>(),
-          ));
+          let active_members = Arc::new(std::sync::Mutex::new(HashSet::new()));
           let dispatched_prompts = Arc::new(std::sync::Mutex::new(
             dispatch_jobs
               .iter()
@@ -26612,42 +26521,35 @@ impl SessionManager {
               })
               .collect::<HashSet<_>>(),
           ));
-          for (order_idx, member_key, msg_id, _, _) in dispatch_jobs {
-            let mgr = Arc::clone(self);
-            let app_handle = app.clone();
-            let gid = group_id.clone();
-            let uid = user_msg_id.clone();
-            let raw_content = effective_raw_content.clone();
-            let visited = initial_visited.clone();
-            let relay_budget = Arc::clone(&relay_budget);
-            let stop_notice_sent = Arc::clone(&stop_notice_sent);
-            let seen_replies = Arc::clone(&seen_replies);
-            let active_members = Arc::clone(&active_members);
-            let dispatched_prompts = Arc::clone(&dispatched_prompts);
-            tauri::async_runtime::spawn(async move {
-              if order_idx > 0 {
-                tokio::time::sleep(std::time::Duration::from_millis((order_idx as u64) * 40))
-                  .await;
-              }
+          // Relay antre satu per satu: giliran awal dan relay berikutnya
+          // dijalankan berurutan, bukan paralel.
+          let mgr = Arc::clone(self);
+          let app_handle = app.clone();
+          let gid = group_id.clone();
+          let uid = user_msg_id.clone();
+          let raw_content = effective_raw_content.clone();
+          tauri::async_runtime::spawn(async move {
+            for (_, member_key, msg_id, _, _) in dispatch_jobs {
               mgr
+                .clone()
                 .run_group_a2a_chain(
-                  app_handle,
-                  gid,
+                  app_handle.clone(),
+                  gid.clone(),
                   member_key,
                   msg_id,
-                  uid,
-                  raw_content,
+                  uid.clone(),
+                  raw_content.clone(),
                   0,
-                  visited,
-                  relay_budget,
-                  stop_notice_sent,
-                  seen_replies,
-                  active_members,
-                  dispatched_prompts,
+                  initial_visited.clone(),
+                  Arc::clone(&relay_budget),
+                  Arc::clone(&stop_notice_sent),
+                  Arc::clone(&seen_replies),
+                  Arc::clone(&active_members),
+                  Arc::clone(&dispatched_prompts),
                 )
                 .await;
-            });
-          }
+            }
+          });
         }
         _ => {
           for (order_idx, member_key, msg_id, stage_label, auto_ch) in dispatch_jobs {
@@ -27984,6 +27886,8 @@ impl SessionManager {
     // Tanpa potongan kedalaman: diskusi panjang boleh berlanjut;
     // pengaman anti-putaran di run_group_a2a_chain yang menghentikannya.
     let is_a2a_active = !is_hark && group.workflow_mode == GroupWorkflowMode::A2aRelay;
+    let is_free_discussion =
+      !is_hark && group.workflow_mode == GroupWorkflowMode::FreeDiscussion;
     let is_commander_stage =
       group.workflow_mode == GroupWorkflowMode::Commander && stage_clean.is_some();
 
@@ -28073,6 +27977,27 @@ impl SessionManager {
           "[Aturan A2A Relay]\nDiskusi A2A boleh berlanjut sampai selesai atau keputusan tercapai. Bila perlu meneruskan ke anggota lain, cantumkan @nama lengkapnya di akhir jawaban (pilihan: {other_names}); untuk memanggil semua anggota room tulis \"seluruh anggota Dewan\" (atau \"semua anggota\"/\"semuanya\"/\"pasukan\"), dan tiap anggota kebagian giliran menjawab sekali; bila tidak perlu, jangan menulis @. Hindari mengulang isi yang sama tanpa kemajuan; bila keputusan sudah tercapai, berhenti dan minta keputusan Salim-sama. Sebagai pengaman anti-putaran, relay berhenti setelah {A2A_RELAY_SAFEGUARD_TURNS} giliran relay."
         ));
       }
+    }
+
+    if is_free_discussion {
+      let other_names = group
+        .members
+        .iter()
+        .filter(|m| *m != member_key)
+        .filter_map(|m| {
+          Self::resolve_member_alias_locked(&locked, m)
+            .map(|a| format!("@{}", Self::format_disambiguated_member_mention_token(m, &a, &member_pairs)))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+      let coordinator_note = if is_albedo {
+        " Kamu Albedo adalah koordinator: jaga topik dan ketertiban, arahkan kembali bila diskusi kacau atau keluar topik, dan rangkum hasil bila sudah tercapai."
+      } else {
+        " Albedo adalah koordinator penjaga topik/ketertiban; ikuti arahannya bila diskusi mulai kacau."
+      };
+      user_sections.push(format!(
+        "[Aturan Diskusi Bebas]\nIni mode Diskusi Bebas, bukan A2A Relay: anggota boleh berpendapat, tidak setuju, berdebat, bahkan bercanda secukupnya. Tidak ada batas giliran; diskusi berlanjut sampai hasil tercapai atau Salim-sama menghentikannya (termasuk dengan mengganti mode).{coordinator_note} Bila ingin anggota lain menanggapi, cantumkan @nama lengkapnya (pilihan: {other_names}); @nama yang kamu tulis menang atas panggilan semua anggota, dan nama setelah @ jangan dihilangkan. Bila hasil sudah tercapai, nyatakan hasilnya dengan jelas dan jangan memanggil anggota lain lagi."
+      ));
     }
 
     if is_commander_stage {
@@ -31263,7 +31188,7 @@ impl SessionManager {
   ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     Box::pin(async move {
     let stage_hint = if hop_depth > 0 {
-      Some(format!("A2A Relay giliran {hop_depth} · pengaman anti-putaran {A2A_RELAY_SAFEGUARD_TURNS} giliran"))
+      Some(format!("Relay giliran {hop_depth}"))
     } else {
       None
     };
@@ -31354,18 +31279,25 @@ impl SessionManager {
       else {
         return;
       };
-      if locked.store.group_chats[g_idx].workflow_mode != GroupWorkflowMode::A2aRelay {
+      let chain_mode = locked.store.group_chats[g_idx].workflow_mode;
+      if chain_mode != GroupWorkflowMode::A2aRelay
+        && chain_mode != GroupWorkflowMode::FreeDiscussion
+      {
+        // Salim-sama mengganti mode = menghentikan relay/diskusi.
         return;
       }
+      let is_free_discussion = chain_mode == GroupWorkflowMode::FreeDiscussion;
       let eligible_members = Self::collect_group_eligible_members_locked(&locked, g_idx);
       // Anggota boleh bergiliran lagi; yang dicegah hanya putaran tanpa
       // kemajuan dan relay tanpa henti, bukan diskusi panjang.
+      // Multi-mention berurutan: semua @nama yang disebut antre
+      // satu per satu, tidak dipotong batas per hop.
       let mut next_targets = Self::select_a2a_relay_targets(
         &reply_text,
         &actual_key,
         &eligible_members,
         &[],
-        2,
+        usize::MAX,
       );
       if next_targets.is_empty() {
         return;
@@ -31379,7 +31311,7 @@ impl SessionManager {
           .unwrap_or_else(|| actual_key.uuid.chars().take(6).collect());
         let snippet_for_prompt: String = reply_text.trim().chars().take(2000).collect();
         let prompt_for_dedup = format!(
-          "请接力回应上一跳「{speaker_for_prompt}」的协作结果：\n{snippet_for_prompt}"
+          "Tanggapi balasan {speaker_for_prompt} berikut dalam diskusi Dewan:\n{snippet_for_prompt}"
         );
         let mut active = active_members.lock().unwrap_or_else(|e| e.into_inner());
         let mut dispatched = dispatched_prompts
@@ -31405,7 +31337,7 @@ impl SessionManager {
       // diskusi panjang.
       let mut budget_cut = false;
       let mut stop_reason = "batas pengaman anti-putaran tercapai";
-      {
+      if !is_free_discussion {
         let _ = &mut stop_reason;
         let mut reserved = 0usize;
         while reserved < next_targets.len() {
@@ -31474,7 +31406,11 @@ impl SessionManager {
         &eligible_members,
       );
       let next_hop = hop_depth + 1;
-      let stage_label = format!("A2A 接力 #{next_hop}");
+      let stage_label = if is_free_discussion {
+        format!("Diskusi Bebas #{next_hop}")
+      } else {
+        format!("A2A 接力 #{next_hop}")
+      };
       let mut next_visited: Vec<AccountKey> = Vec::new();
       for k in &next_targets {
         if !next_visited.contains(k) {
@@ -31485,7 +31421,7 @@ impl SessionManager {
       let ts = now_ms();
       let snippet: String = reply_text.trim().chars().take(2000).collect();
       let relay_prompt = format!(
-        "请接力回应上一跳「{speaker_alias}」的协作结果：\n{snippet}"
+        "Tanggapi balasan {speaker_alias} berikut dalam diskusi Dewan:\n{snippet}"
       );
       let mut spawned = Vec::with_capacity(next_targets.len());
       for (offset, target_key) in next_targets.into_iter().enumerate() {
@@ -31521,31 +31457,26 @@ impl SessionManager {
 
     if let Some((snap, spawned, next_hop)) = next_hops {
       self.emit_snapshot(&app, &snap);
+      // Antre satu per satu: target relay berikutnya menunggu giliran
+      // sebelumnya selesai, tidak berjalan paralel.
       for (target_key, new_msg_id, relay_prompt, next_visited) in spawned {
-        let mgr = Arc::clone(&self);
-        let app_h = app.clone();
-        let gid = group_id.clone();
-        let uid = user_msg_id.clone();
-        let relay_budget = Arc::clone(&relay_budget);
-        let stop_notice_sent = Arc::clone(&stop_notice_sent);
-        let seen_replies = Arc::clone(&seen_replies);
-        let active_members = Arc::clone(&active_members);
-        let dispatched_prompts = Arc::clone(&dispatched_prompts);
-        tauri::async_runtime::spawn(mgr.run_group_a2a_chain(
-          app_h,
-          gid,
-          target_key,
-          new_msg_id,
-          uid,
-          relay_prompt,
-          next_hop,
-          next_visited,
-          relay_budget,
-          stop_notice_sent,
-          seen_replies,
-          active_members,
-          dispatched_prompts,
-        ));
+        Arc::clone(&self)
+          .run_group_a2a_chain(
+            app.clone(),
+            group_id.clone(),
+            target_key,
+            new_msg_id,
+            user_msg_id.clone(),
+            relay_prompt,
+            next_hop,
+            next_visited,
+            Arc::clone(&relay_budget),
+            Arc::clone(&stop_notice_sent),
+            Arc::clone(&seen_replies),
+            Arc::clone(&active_members),
+            Arc::clone(&dispatched_prompts),
+          )
+          .await;
       }
     }
     })
@@ -32224,6 +32155,7 @@ impl SessionManager {
           GroupWorkflowMode::Review => "协作评审",
           GroupWorkflowMode::A2aRelay => "AI互传接力",
           GroupWorkflowMode::Commander => "指挥官统筹",
+          GroupWorkflowMode::FreeDiscussion => "Diskusi Bebas",
         };
         (g.id.clone(), g.name.clone(), mode)
       })
@@ -32459,6 +32391,7 @@ impl SessionManager {
       GroupWorkflowMode::Review => "协作评审",
       GroupWorkflowMode::A2aRelay => "AI互传接力",
       GroupWorkflowMode::Commander => "指挥官统筹",
+      GroupWorkflowMode::FreeDiscussion => "Diskusi Bebas",
     };
     Ok((gname, label))
   }
@@ -33267,9 +33200,10 @@ mod tests {
       SessionManager::parse_at_mentions("@same@gmail.com(Cue) 你好", &dup_members),
       (false, vec![dup_cue.clone()])
     );
+    // Nama setelah @ tidak hilang dari prompt/riwayat.
     assert_eq!(
       SessionManager::strip_routing_mentions("@same@gmail.com(Cue) 你好", &dup_members),
-      "你好"
+      "@same@gmail.com(Cue) 你好"
     );
 
     let m1 = AccountKey {
@@ -33338,8 +33272,7 @@ mod tests {
     assert!(!call("Status pasukan aman, Salim-sama"));
     assert!(!call("Tidak semua anggota hadir hari ini"));
     assert!(!call("Demiurge, susun strategi"));
-    // Relay panggilan semua: semua selain pembicara, sekali tiap anggota,
-    // tidak dipotong batas 2 per hop.
+    // @nama menang atas panggilan semua dalam balasan yang sama.
     let titus = members[2].0.clone();
     let targets = SessionManager::select_a2a_relay_targets(
       "@Demiurge dan seluruh anggota Dewan, ada koreksi",
@@ -33348,8 +33281,18 @@ mod tests {
       &[],
       2,
     );
-    assert_eq!(targets.len(), 3);
-    assert!(!targets.contains(&titus));
+    assert_eq!(targets, vec![members[1].0.clone()]);
+    // Panggilan semua tanpa @nama: semua selain pembicara, sekali tiap
+    // anggota, tidak dipotong batas per hop.
+    let all_targets = SessionManager::select_a2a_relay_targets(
+      "Seluruh anggota Dewan, ada koreksi",
+      &titus,
+      &members,
+      &[],
+      2,
+    );
+    assert_eq!(all_targets.len(), 3);
+    assert!(!all_targets.contains(&titus));
     // Mention biasa tetap dibatasi per hop.
     let one = SessionManager::select_a2a_relay_targets(
       "lanjutkan @Demiurge",
@@ -33359,6 +33302,75 @@ mod tests {
       2,
     );
     assert_eq!(one, vec![members[1].0.clone()]);
+  }
+
+  #[test]
+  fn targeting_at_name_wins_spaced_and_multi_mention() {
+    let mk = |n: u32, alias: &str| {
+      (
+        AccountKey {
+          provider_id: ProviderId::muse(),
+          uuid: format!("00000000-0000-4000-8000-{n:012}"),
+        },
+        alias.to_string(),
+      )
+    };
+    let members = vec![
+      mk(1, "Albedo"),
+      mk(2, "Demiurge"),
+      mk(3, "Aura & Mare"),
+      mk(4, "Yuri Alpha"),
+      mk(5, "Titus Annaeus Secundus"),
+    ];
+    // @nama menang atas Semua anggota.
+    assert_eq!(
+      SessionManager::parse_at_mentions("@Demiurge, semua anggota dengarkan", &members),
+      (false, vec![members[1].0.clone()])
+    );
+    assert_eq!(
+      SessionManager::parse_at_mentions("Semua anggota, laporkan", &members),
+      (true, vec![])
+    );
+    // Nama berspasi dan Aura & Mare tersimpan sebagai anggota.
+    assert_eq!(
+      SessionManager::parse_at_mentions("@Aura & Mare laporkan Lantai 6", &members),
+      (false, vec![members[2].0.clone()])
+    );
+    assert_eq!(
+      SessionManager::parse_at_mentions("@Yuri Alpha cek Gmail", &members),
+      (false, vec![members[3].0.clone()])
+    );
+    // Multi-mention berurutan sesuai urutan tulis.
+    assert_eq!(
+      SessionManager::parse_at_mentions(
+        "@Titus Annaeus Secundus @Albedo @Aura & Mare diskusikan",
+        &members
+      ),
+      (
+        false,
+        vec![
+          members[4].0.clone(),
+          members[0].0.clone(),
+          members[2].0.clone()
+        ]
+      )
+    );
+    // Relay multi-mention tidak dipotong.
+    let relay = SessionManager::select_a2a_relay_targets(
+      "lanjut @Albedo @Demiurge @Yuri Alpha",
+      &members[4].0,
+      &members,
+      &[],
+      usize::MAX,
+    );
+    assert_eq!(
+      relay,
+      vec![
+        members[0].0.clone(),
+        members[1].0.clone(),
+        members[3].0.clone()
+      ]
+    );
   }
 
   #[cfg(desktop)]
@@ -33534,8 +33546,7 @@ mod tests {
     assert!(p1.contains("回答要求：\n- 《简洁输出》：只输出结论与风险"));
     assert!(!p1.contains("不应注入此条技能"));
     assert!(!p1.contains("[上文纪要]"));
-    assert!(p1.contains("问题：\n请评审"));
-    assert!(!p1.contains("@架构师-小明"));
+    assert!(p1.contains("问题：\n@架构师-小明 @代码审查-小红 请评审"));
     assert!(!p1.contains("协同"));
     assert!(!p1.contains("分工"));
 
@@ -33547,7 +33558,10 @@ mod tests {
       "@alice@example.com @bob@example.com 帮我分析一下市面上有哪些渠道可以免费试用该模型",
       &email_members,
     );
-    assert_eq!(stripped, "帮我分析一下市面上有哪些渠道可以免费试用该模型");
+    assert_eq!(
+      stripped,
+      "@alice@example.com @bob@example.com 帮我分析一下市面上有哪些渠道可以免费试用该模型"
+    );
     assert_eq!(SessionManager::sanitize_history_assistant_text("仍在发送中\n空闲中"), None);
     assert_eq!(
       SessionManager::sanitize_history_assistant_text("我不和其他账号的助手一起协作分工，但直接找我能查资料"),

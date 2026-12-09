@@ -841,6 +841,7 @@ pub fn parse_workflow_mode_arg(raw: &str) -> Option<GroupWorkflowMode> {
     "2" | "评审" | "协作评审" | "review" => Some(GroupWorkflowMode::Review),
     "3" | "接力" | "互传" | "ai互传接力" | "a2a" | "relay" => Some(GroupWorkflowMode::A2aRelay),
     "4" | "指挥官" | "统筹" | "指挥官统筹" | "commander" => Some(GroupWorkflowMode::Commander),
+    "5" | "diskusi bebas" | "diskusi" | "bebas" | "free" | "free_discussion" => Some(GroupWorkflowMode::FreeDiscussion),
     _ => None,
   }
 }
@@ -851,6 +852,7 @@ pub fn workflow_mode_label(mode: GroupWorkflowMode) -> &'static str {
     GroupWorkflowMode::Review => "协作评审",
     GroupWorkflowMode::A2aRelay => "AI互传接力",
     GroupWorkflowMode::Commander => "指挥官统筹",
+    GroupWorkflowMode::FreeDiscussion => "Diskusi Bebas",
   }
 }
 

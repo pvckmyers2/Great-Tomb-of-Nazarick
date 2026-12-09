@@ -630,6 +630,7 @@ pub enum GroupWorkflowMode {
   Review,
   A2aRelay,
   Commander,
+  FreeDiscussion,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -923,6 +923,7 @@ export const english = {
   "并行": "Parallel",
   "评审": "Review",
   "接力": "Relay",
+  "自由讨论": "Free Discussion",
   "指定接收成员（输入 @ 也可快捷点名）": "Select recipients or use @ to mention members",
   "接力上限": "Hop limit",
   "{0} 按剩余额度自动轮换选号（与该类具体 @ 互斥）": "Rotate {0} accounts by remaining quota (alternative to mentioning a specific account)",

@@ -334,7 +334,7 @@ export interface GroupMemberRole {
   cueAgentUid?: string | null;
 }
 
-export type GroupWorkflowMode = "parallel" | "review" | "a2a_relay" | "commander";
+export type GroupWorkflowMode = "parallel" | "review" | "a2a_relay" | "commander" | "free_discussion";
 
 export interface GroupThreadBinding {
   member: AccountKey;

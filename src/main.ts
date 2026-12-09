@@ -3601,7 +3601,9 @@ function renderDesktopDetailDrawer(
           ? t("串行交叉评审")
           : group.workflowMode === "a2a_relay"
             ? t("接力协同 (A2A)")
-            : t("并行广播");
+            : group.workflowMode === "free_discussion"
+              ? t("自由讨论")
+              : t("并行广播");
     return `
       <aside class="wx-detail-drawer">
         ${closeHeader}
@@ -10739,7 +10741,7 @@ function isAsciiWordChar(ch: string | undefined): boolean {
   return Boolean(ch && /^[A-Za-z0-9_]$/.test(ch));
 }
 
-const ALL_MENTION_KEYWORDS = ["全体成员", "所有人", "全体", "all"];
+const ALL_MENTION_KEYWORDS = ["semua anggota", "seluruh anggota dewan", "seluruh anggota", "全体成员", "所有人", "全体", "all"];
 
 function memberProviderTag(providerId: string): string {
   if (providerId === "muse") return "Muse";
@@ -10847,7 +10849,9 @@ function extractComposerAtMentions(
   if (hits.length === 0) {
     return { hasMention: false, isAll: false, targets: [], labels: [] };
   }
-  if (hits.some((h) => h.isAll)) {
+  // @nama menang atas "Semua anggota": panggilan semua hanya bila
+  // tidak ada @nama anggota dalam pesan yang sama.
+  if (hits.some((h) => h.isAll) && !hits.some((h) => !h.isAll && h.member)) {
     return { hasMention: true, isAll: true, targets: [], labels: [t("全体成员")] };
   }
   const targets: AccountKey[] = [];
@@ -11074,21 +11078,6 @@ function renderMessageTextWithMentions(content: string, memberAliases: string[])
   return out || renderPlainTextWithMentions(content, memberAliases);
 }
 
-function formatReviewStageChain(labels: string[]): string {
-  if (labels.length < 2) return "";
-  return labels
-    .map((label, idx) => {
-      const stage =
-        idx === 0
-          ? t("初稿")
-          : idx === labels.length - 1 && labels.length >= 3
-            ? t("综合定稿")
-            : t("交叉评审");
-      return `${label}（${stage}）`;
-    })
-    .join(" → ");
-}
-
 function formatComposerHintText(
   draft: string,
   selectedTargets: AccountKey[],
@@ -11097,18 +11086,22 @@ function formatComposerHintText(
   maxRelayHops = 2,
   selectedAutoChannels: Array<{ id: string; label: string }> = []
 ): string {
+  // Tujuan selalu ditampilkan sebelum kirim. @nama menang atas
+  // "Semua anggota"; multi-mention antre berurutan.
   const inline = extractComposerAtMentions(draft, members);
-  const modeSuffix =
+  const modeLabel =
     workflowMode === "commander"
-      ? t(" · 指挥官派活（最多 {0} 轮）", maxRelayHops)
+      ? `Commander (maks. ${maxRelayHops} ronde)`
       : workflowMode === "review"
-        ? t(" · 评审流（初稿 → 评审 → 定稿）")
+        ? "Review (draf → tinjauan → final)"
         : workflowMode === "a2a_relay"
-          ? t(" · A2A接力（最多 {0} 跳）", maxRelayHops)
-          : "";
+          ? "A2A Relay (antre satu per satu, pengaman anti-putaran)"
+          : workflowMode === "free_discussion"
+            ? "Diskusi Bebas (tanpa batas giliran, Albedo menjaga topik; ganti mode untuk menghentikan)"
+            : "Paralel";
   if (inline.hasMention) {
     if (inline.isAll) {
-      return t("检测到 @全体成员：将按排队限流向全员转发{0}", modeSuffix);
+      return `Tujuan: Semua anggota · Mode: ${modeLabel}`;
     }
     const inlineCats = new Set(
       inline.targets
@@ -11116,49 +11109,23 @@ function formatComposerHintText(
         .filter((x): x is string => Boolean(x))
     );
     const extraAuto = selectedAutoChannels.filter((c) => !inlineCats.has(c.id));
-    if (workflowMode === "review") {
-      const reviewLabels = [
-        ...inline.labels.map((l) => `@${l}`),
-        ...extraAuto.map((c) => t("{0}(自动)", c.label)),
-      ];
-      if (reviewLabels.length >= 2) {
-        return t("检测到正文 @，评审流顺序：{0}", formatReviewStageChain(reviewLabels));
-      }
-    }
-    if (extraAuto.length > 0) {
-      return t("检测到正文 @{0}：将同时转发给 {1}{2}", inline.labels.join("、@"), extraAuto
-        .map((c) => t("{0}(自动选号)", c.label))
-        .join("、"), modeSuffix);
-    }
-    return t("检测到正文 @{0}：将仅转发给被提及成员{1}", inline.labels.join("、@"), modeSuffix);
+    const names = inline.labels.map((l) => `@${l}`).join(", ");
+    const extra = extraAuto.length
+      ? `, ${extraAuto.map((c) => `${c.label} (otomatis)`).join(", ")}`
+      : "";
+    return `Tujuan: ${names}${extra} · Mode: ${modeLabel}`;
   }
-  const hasExplicit = selectedTargets.length > 0;
-  const hasAuto = selectedAutoChannels.length > 0;
-  if (hasExplicit || hasAuto) {
-    const parts: string[] = [];
-    for (const t of selectedTargets) {
-      parts.push(
-        `@${members.find((m) => sameAccountKey(m.key, t))?.alias ?? t.uuid.slice(0, 6)}`
-      );
-    }
-    for (const ac of selectedAutoChannels) {
-      parts.push(t("{0}(自动按额度选号)", ac.label));
-    }
-    if (workflowMode === "review" && parts.length >= 2) {
-      return t("评审流顺序：{0}", formatReviewStageChain(parts));
-    }
-    return t("仅向 {0} 发送{1}", parts.join("、"), modeSuffix);
+  if (selectedTargets.length > 0 || selectedAutoChannels.length > 0) {
+    const parts = selectedTargets.map(
+      (t) => `@${members.find((m) => sameAccountKey(m.key, t))?.alias ?? t.uuid.slice(0, 6)}`
+    );
+    for (const ac of selectedAutoChannels) parts.push(`${ac.label} (otomatis)`);
+    return `Tujuan: ${parts.join(", ")} · Mode: ${modeLabel}`;
   }
   if (workflowMode === "commander") {
-    return t("指挥官模式：默认由指挥官拆解任务并并行派发给其他成员执行，完成后自动汇总验收（最多 {0} 轮）；可用 @ 手动直达指定成员", maxRelayHops);
+    return `Tujuan: Commander membagi tugas · Mode: ${modeLabel}`;
   }
-  if (workflowMode === "review") {
-    return t("评审流模式：按成员顺序串行执行（初稿 → 交叉评审 → 综合定稿）；按顺序点选上方成员或在正文按顺序 @ 可自定义先后顺序");
-  }
-  if (workflowMode === "a2a_relay") {
-    return t("A2A 接力模式：成员回复正文包含 @成员 将自动触发下一跳（上限 {0} 跳）", maxRelayHops);
-  }
-  return t("向全体成员发送（输入 @ 可点名，Enter 发送，Shift+Enter 换行）");
+  return `Tujuan: Semua anggota · Mode: ${modeLabel} · @nama untuk memanggil anggota tertentu`;
 }
 
 function getLatestRoundCompletedReplies(
@@ -11788,6 +11755,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 <button class="workflow-mode-btn ${workflowMode === "review" ? "active" : ""}" data-workflow-mode="review" type="button">${tHtml("评审")}</button>
                 <button class="workflow-mode-btn ${workflowMode === "a2a_relay" ? "active" : ""}" data-workflow-mode="a2a_relay" type="button">${tHtml("接力")}</button>
                 <button class="workflow-mode-btn ${workflowMode === "commander" ? "active" : ""}" data-workflow-mode="commander" type="button">${tHtml("指挥官")}</button>
+                <button class="workflow-mode-btn ${workflowMode === "free_discussion" ? "active" : ""}" data-workflow-mode="free_discussion" type="button">${tHtml("自由讨论")}</button>
               </div>
               ${commanderSelectHtml}
               ${
@@ -11815,6 +11783,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             </div>
           </div>
           ${harkWorkflowHintHtml}
+          <div id="group-target-hint" class="group-composer-hint">${escapeHtml(targetHint)}</div>
           ${
             groupTargetPopoverOpen
               ? `<div class="wx-target-popover">
@@ -11838,6 +11807,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             <button class="workflow-mode-btn ${workflowMode === "review" ? "active" : ""}" data-workflow-mode="review" type="button">${tHtml("评审流")}</button>
             <button class="workflow-mode-btn ${workflowMode === "a2a_relay" ? "active" : ""}" data-workflow-mode="a2a_relay" type="button">${tHtml("A2A接力")}</button>
             <button class="workflow-mode-btn ${workflowMode === "commander" ? "active" : ""}" data-workflow-mode="commander" type="button">${tHtml("指挥官")}</button>
+                <button class="workflow-mode-btn ${workflowMode === "free_discussion" ? "active" : ""}" data-workflow-mode="free_discussion" type="button">${tHtml("自由讨论")}</button>
           </div>
           ${commanderSelectHtml}
           ${workflowMode === "a2a_relay" || workflowMode === "commander" ? `
@@ -13900,7 +13870,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const before = val.slice(0, cursor);
       for (let i = before.length - 1; i >= 0; i -= 1) {
         const ch = before[i];
-        if (/\s/.test(ch)) return null;
+        // Nama berspasi / "Aura & Mare": spasi dan & boleh di dalam
+        // query @, berhenti di tanda kalimat/baris baru.
+        if (/[\n.,;:!?]/.test(ch)) return null;
+        if (before.length - i > 48) return null;
         if (ch === "@") {
           if (i > 0 && isAsciiWordChar(before[i - 1])) return null;
           return { start: i, query: before.slice(i + 1) };
