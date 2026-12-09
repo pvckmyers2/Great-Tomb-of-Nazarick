@@ -1072,11 +1072,12 @@ impl Default for AccountsStoreFile {
   }
 }
 
-/// Lengkapi Dewan Nazarick pada instalasi lama yang room-nya masih berisi
-/// Albedo + Demiurge saja. Kotak/slot akun Muse kosong yang sudah ada di app
-/// dipakai ulang (diberi nama, avatar, dan gelar anggota) agar tidak ada slot
-/// duplikat; slot baru hanya dibuat bila kotak yang tersedia tidak cukup.
-/// Mengembalikan true bila store berubah dan perlu disimpan.
+/// Pastikan seluruh anggota Dewan Nazarick ada sebagai slot akun dan anggota
+/// room. Anggota yang kotaknya terhapus (mis. Titus) dipulihkan sebagai slot
+/// kosong baru dan dimasukkan kembali ke room, tanpa menduplikasi anggota
+/// yang sudah ada dan tanpa menyentuh sesi akun lain. Urutan anggota room
+/// mengikuti NAZARICK_MEMBERS; anggota non-Dewan yang sudah ada dipertahankan
+/// di belakang. Mengembalikan true bila store berubah dan perlu disimpan.
 pub fn ensure_nazarick_dewan_members(store: &mut AccountsStoreFile) -> bool {
   let Some(group_idx) = store
     .group_chats
@@ -1085,46 +1086,20 @@ pub fn ensure_nazarick_dewan_members(store: &mut AccountsStoreFile) -> bool {
   else {
     return false;
   };
-  // Hanya migrasi keadaan lama (tepat Albedo + Demiurge). Setelah lengkap,
-  // penghapusan anggota oleh Salim-sama tidak dimunculkan lagi.
-  let legacy: Vec<&str> = vec![NAZARICK_ALBEDO_UUID, NAZARICK_DEMIURGE_UUID];
-  let current: Vec<&str> = store.group_chats[group_idx]
-    .members
-    .iter()
-    .map(|m| m.uuid.as_str())
-    .collect();
-  if current.len() != legacy.len() || !legacy.iter().all(|u| current.contains(u)) {
-    return false;
-  }
   let mut changed = false;
-  for (uuid, alias, avatar, role) in NAZARICK_MEMBERS.iter().skip(2) {
-    // 1) Akun bernama anggota ini sudah ada: pakai kotak itu apa adanya.
-    // 2) Kotak Muse kosong (belum login, belum bernama anggota dewan) yang
-    //    sudah ada: beri nama/avatar anggota ini pada kotak tersebut.
-    // 3) Tidak ada kotak: buat slot kosong baru.
+  let mut member_keys: Vec<AccountKey> = Vec::new();
+  for (uuid, alias, avatar, _role) in NAZARICK_MEMBERS.iter() {
+    // Kotak yang sudah ada dipakai apa adanya (UUID slot atau nama anggota,
+    // termasuk nama pendek seperti "Titus"), agar sesi yang sudah login
+    // tidak terganggu dan tidak timbul duplikat.
+    let short_name = alias.split_whitespace().next().unwrap_or(alias);
     let existing = store.accounts.iter().position(|a| {
       a.provider_id == ProviderId::muse()
-        && (a.uuid == *uuid || a.alias.trim().eq_ignore_ascii_case(alias))
+        && (a.uuid == *uuid
+          || a.alias.trim().eq_ignore_ascii_case(alias)
+          || a.alias.trim().eq_ignore_ascii_case(short_name))
     });
     let key = if let Some(idx) = existing {
-      AccountKey {
-        provider_id: ProviderId::muse(),
-        uuid: store.accounts[idx].uuid.clone(),
-      }
-    } else if let Some(idx) = store.accounts.iter().position(|a| {
-      a.provider_id == ProviderId::muse()
-        && a.auth_state != AuthState::Authenticated
-        && !NAZARICK_MEMBERS
-          .iter()
-          .any(|(_, name, _, _)| a.alias.trim().eq_ignore_ascii_case(name))
-        && !store
-          .group_chats
-          .iter()
-          .any(|g| g.members.iter().any(|m| m.uuid == a.uuid))
-    }) {
-      store.accounts[idx].alias = alias.to_string();
-      store.accounts[idx].avatar_url = Some(avatar.to_string());
-      store.accounts[idx].auto_alias = false;
       AccountKey {
         provider_id: ProviderId::muse(),
         uuid: store.accounts[idx].uuid.clone(),
@@ -1133,19 +1108,29 @@ pub fn ensure_nazarick_dewan_members(store: &mut AccountsStoreFile) -> bool {
       store
         .accounts
         .push(nazarick_seed_account(uuid, alias, avatar));
+      changed = true;
       AccountKey {
         provider_id: ProviderId::muse(),
         uuid: uuid.to_string(),
       }
     };
-    let group = &mut store.group_chats[group_idx];
-    if !group.members.iter().any(|m| m.uuid == key.uuid) {
-      group.members.push(key.clone());
-      changed = true;
+    member_keys.push(key);
+  }
+  let group = &mut store.group_chats[group_idx];
+  let mut ordered_members = member_keys.clone();
+  for member in group.members.iter() {
+    if !ordered_members.iter().any(|m| m.uuid == member.uuid) {
+      ordered_members.push(member.clone());
     }
+  }
+  if group.members != ordered_members {
+    group.members = ordered_members;
+    changed = true;
+  }
+  for (key, (_uuid, _alias, _avatar, role)) in member_keys.iter().zip(NAZARICK_MEMBERS.iter()) {
     if !group.member_roles.iter().any(|r| r.member.uuid == key.uuid) {
       group.member_roles.push(GroupMemberRole {
-        member: key,
+        member: key.clone(),
         role: role.to_string(),
         cue_agent_uid: None,
       });
