@@ -78,6 +78,17 @@ fn member_identity_instruction(name: &str, role: Option<&str>) -> String {
   )
 }
 
+/// Kunci dedup A2A: anggota + isi ternormalisasi penuh. Jawaban berbeda
+/// dari anggota yang sama menghasilkan kunci berbeda dan tetap sah.
+fn a2a_dedup_key(member_uuid: &str, content: &str) -> String {
+  let normalized: String = content
+    .to_lowercase()
+    .split_whitespace()
+    .collect::<Vec<_>>()
+    .join(" ");
+  format!("{member_uuid}:{normalized}")
+}
+
 const REVIEW_INLINE_CHAR_LIMIT: usize = 1200;
 const REVIEW_FALLBACK_CHAR_LIMIT: usize = 4500;
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -26481,6 +26492,23 @@ impl SessionManager {
           let relay_budget = Arc::new(AtomicUsize::new(0));
           let stop_notice_sent = Arc::new(AtomicBool::new(false));
           let seen_replies = Arc::new(std::sync::Mutex::new(HashSet::new()));
+          // Cegah dispatch ganda: satu anggota hanya boleh punya satu
+          // giliran A2A aktif, dan prompt relay yang sama tidak dikirim
+          // dua kali ke anggota yang sama dalam satu diskusi.
+          let active_members = Arc::new(std::sync::Mutex::new(
+            dispatch_jobs
+              .iter()
+              .map(|(_, k, _, _, _)| k.uuid.clone())
+              .collect::<HashSet<_>>(),
+          ));
+          let dispatched_prompts = Arc::new(std::sync::Mutex::new(
+            dispatch_jobs
+              .iter()
+              .map(|(_, k, _, _, _)| {
+                a2a_dedup_key(&k.uuid, &effective_raw_content)
+              })
+              .collect::<HashSet<_>>(),
+          ));
           for (order_idx, member_key, msg_id, _, _) in dispatch_jobs {
             let mgr = Arc::clone(self);
             let app_handle = app.clone();
@@ -26491,6 +26519,8 @@ impl SessionManager {
             let relay_budget = Arc::clone(&relay_budget);
             let stop_notice_sent = Arc::clone(&stop_notice_sent);
             let seen_replies = Arc::clone(&seen_replies);
+            let active_members = Arc::clone(&active_members);
+            let dispatched_prompts = Arc::clone(&dispatched_prompts);
             tauri::async_runtime::spawn(async move {
               if order_idx > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis((order_idx as u64) * 40))
@@ -26509,6 +26539,8 @@ impl SessionManager {
                   relay_budget,
                   stop_notice_sent,
                   seen_replies,
+                  active_members,
+                  dispatched_prompts,
                 )
                 .await;
             });
@@ -31114,6 +31146,8 @@ impl SessionManager {
     relay_budget: Arc<AtomicUsize>,
     stop_notice_sent: Arc<AtomicBool>,
     seen_replies: Arc<std::sync::Mutex<HashSet<String>>>,
+    active_members: Arc<std::sync::Mutex<HashSet<String>>>,
+    dispatched_prompts: Arc<std::sync::Mutex<HashSet<String>>>,
   ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     Box::pin(async move {
     let stage_hint = if hop_depth > 0 {
@@ -31150,8 +31184,18 @@ impl SessionManager {
       )
       .await
     else {
+      active_members
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&member_key.uuid);
       return;
     };
+    // Giliran anggota ini selesai: lepaskan klaim aktif agar relay
+    // berikutnya yang sah ke anggota yang sama tetap bisa berjalan.
+    active_members
+      .lock()
+      .unwrap_or_else(|e| e.into_inner())
+      .remove(&member_key.uuid);
 
     if reply_text.trim().is_empty() {
       return;
@@ -31160,19 +31204,33 @@ impl SessionManager {
     let _ = &visited;
     // Deteksi pengulangan tanpa kemajuan: anggota yang sama menyampaikan
     // isi yang sama lagi dalam satu diskusi A2A.
-    let normalized_reply: String = reply_text
-      .to_lowercase()
-      .split_whitespace()
-      .collect::<Vec<_>>()
-      .join(" ")
-      .chars()
-      .take(240)
-      .collect();
-    let reply_fingerprint = format!("{}:{normalized_reply}", actual_key.uuid);
+    let reply_fingerprint = a2a_dedup_key(&actual_key.uuid, &reply_text);
     let repeated_reply = {
       let mut seen = seen_replies.lock().unwrap_or_else(|e| e.into_inner());
       !seen.insert(reply_fingerprint)
     };
+    if repeated_reply {
+      // Jawaban identik dari anggota yang sama sudah tampil: hapus
+      // bubble ganda ini dan jangan relay lagi. Jawaban berbeda tidak
+      // terpengaruh karena sidik isinya berbeda.
+      let snap = {
+        let mut locked = self.inner.lock().await;
+        if let Some(g) = locked
+          .store
+          .group_chats
+          .iter_mut()
+          .find(|g| g.id == group_id)
+        {
+          g.messages.retain(|m| m.id != msg_id);
+        }
+        if save_store_atomic(&locked.store_path, &locked.store).is_err() {
+          return;
+        }
+        Self::snapshot_from_locked(&locked)
+      };
+      self.emit_snapshot(&app, &snap);
+      return;
+    }
 
     let next_hops = {
       let mut locked = self.inner.lock().await;
@@ -31200,17 +31258,43 @@ impl SessionManager {
       if next_targets.is_empty() {
         return;
       }
+      // Cegah relay ganda: lewati anggota yang gilirannya masih aktif
+      // (rantai paralel lain sudah menunjuknya) dan prompt relay yang
+      // sama persis untuk anggota yang sama. Klaim aktif diambil di
+      // sini agar rantai paralel lain tidak ikut menunjuknya.
+      {
+        let speaker_for_prompt = Self::resolve_member_alias_locked(&locked, &actual_key)
+          .unwrap_or_else(|| actual_key.uuid.chars().take(6).collect());
+        let snippet_for_prompt: String = reply_text.trim().chars().take(2000).collect();
+        let prompt_for_dedup = format!(
+          "请接力回应上一跳「{speaker_for_prompt}」的协作结果：\n{snippet_for_prompt}"
+        );
+        let mut active = active_members.lock().unwrap_or_else(|e| e.into_inner());
+        let mut dispatched = dispatched_prompts
+          .lock()
+          .unwrap_or_else(|e| e.into_inner());
+        next_targets.retain(|target| {
+          if active.contains(&target.uuid) {
+            return false;
+          }
+          if !dispatched.insert(a2a_dedup_key(&target.uuid, &prompt_for_dedup)) {
+            return false;
+          }
+          active.insert(target.uuid.clone());
+          true
+        });
+      }
+      if next_targets.is_empty() {
+        return;
+      }
       // Pengaman anti-putaran saja: anggaran bersama
       // A2A_RELAY_SAFEGUARD_TURNS giliran relay, atau pengulangan isi
       // yang sama tanpa kemajuan. Kedalaman relay tidak lagi memotong
       // diskusi panjang.
       let mut budget_cut = false;
       let mut stop_reason = "batas pengaman anti-putaran tercapai";
-      if repeated_reply {
-        next_targets.clear();
-        budget_cut = true;
-        stop_reason = "diskusi berulang tanpa kemajuan";
-      } else {
+      {
+        let _ = &mut stop_reason;
         let mut reserved = 0usize;
         while reserved < next_targets.len() {
           let used = relay_budget.load(Ordering::SeqCst);
@@ -31226,6 +31310,12 @@ impl SessionManager {
         }
         if reserved < next_targets.len() {
           budget_cut = true;
+        }
+        if reserved < next_targets.len() {
+          let mut active = active_members.lock().unwrap_or_else(|e| e.into_inner());
+          for dropped in &next_targets[reserved..] {
+            active.remove(&dropped.uuid);
+          }
         }
         next_targets.truncate(reserved);
       }
@@ -31327,6 +31417,8 @@ impl SessionManager {
         let relay_budget = Arc::clone(&relay_budget);
         let stop_notice_sent = Arc::clone(&stop_notice_sent);
         let seen_replies = Arc::clone(&seen_replies);
+        let active_members = Arc::clone(&active_members);
+        let dispatched_prompts = Arc::clone(&dispatched_prompts);
         tauri::async_runtime::spawn(mgr.run_group_a2a_chain(
           app_h,
           gid,
@@ -31339,6 +31431,8 @@ impl SessionManager {
           relay_budget,
           stop_notice_sent,
           seen_replies,
+          active_members,
+          dispatched_prompts,
         ));
       }
     }
@@ -34670,5 +34764,21 @@ mod tests {
     let albedo = member_identity_instruction("Albedo", Some("Overseer, koordinator Dewan"));
     assert!(albedo.contains("Kamu adalah Albedo, Overseer, koordinator Dewan"));
     assert!(albedo.contains("Hanya jawab sebagai dirimu sendiri, Albedo"));
+  }
+
+  #[test]
+  fn a2a_dedup_key_same_member_same_content_only() {
+    assert_eq!(
+      a2a_dedup_key("demiurge", "Koreksi  Titus\nsaya terima."),
+      a2a_dedup_key("demiurge", "koreksi titus saya terima.")
+    );
+    assert_ne!(
+      a2a_dedup_key("demiurge", "Koreksi Titus saya terima."),
+      a2a_dedup_key("demiurge", "Koreksi Titus saya terima, lanjutkan.")
+    );
+    assert_ne!(
+      a2a_dedup_key("demiurge", "Baik, Salim-sama."),
+      a2a_dedup_key("titus", "Baik, Salim-sama.")
+    );
   }
 }
