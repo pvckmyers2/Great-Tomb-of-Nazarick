@@ -8718,9 +8718,49 @@ function nazTaskAssignees(it: NazTaskEntry): string[] {
   return [...NAZ_TASK_MEMBERS, ...NAZ_TASK_MAIDS].filter((name) => NAZ_TASK_NAME_PATTERNS[name].test(it.text));
 }
 function nazTaskTitle(it: NazTaskEntry): string {
-  if (it.title?.trim()) return it.title.trim();
-  const first = it.text.split(/\s*•\s*|\r?\n/)[0].trim();
-  return first.length > 90 ? `${first.slice(0, 90).trim()}…` : first;
+  const raw = (it.title?.trim() || it.text.split(/\s*•\s*|\r?\n/)[0] || "").trim()
+    .replace(/^(baik|siap|betul|terima kasih)[,!.\s]+/i, "")
+    .replace(/salim-sama[,!.\s]*/gi, "")
+    .trim();
+  const first = raw.charAt(0).toUpperCase() + raw.slice(1);
+  return first.length > 70 ? `${first.slice(0, 70).trim()}…` : first;
+}
+// Ringkasan poin kartu TUGAS: ambil 2-4 kalimat inti dari teks tugas yang
+// ada (tanpa mengarang), buang sapaan/pengulangan, utamakan perintah,
+// penugasan, keputusan, dan status. Berlaku juga untuk kartu lama.
+function nazTaskSummaryPoints(it: NazTaskEntry): string[] {
+  const title = nazTaskTitle(it).replace(/…$/, "").toLowerCase();
+  const clean = it.text
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "");
+  const parts = clean
+    .split(/\r?\n+|(?<=[.!?])\s+(?=[A-Z0-9@“"])/)
+    .map((x) => x.replace(/^[-•*]\s*/, "").replace(/^(baik|siap|betul|terima kasih)[,!.\s]+/i, "").replace(/salim-sama[,!.\s]*/gi, "").trim())
+    .filter((x) => x.length >= 12);
+  const seen = new Set<string>();
+  const scored = parts
+    .filter((x) => {
+      const key = x.toLowerCase().slice(0, 60);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return !title || !x.toLowerCase().startsWith(title.slice(0, 40));
+    })
+    .map((x, i) => {
+      const lower = x.toLowerCase();
+      let score = 0;
+      if (/(ditugaskan|penugasan|tugas|perintah|periksa|buat|catat|kirim|selesaikan|pastikan|laporkan|kerjakan|siapkan|cek|uji)/.test(lower)) score += 3;
+      if (/(keputusan|disetujui|menunggu|bukti|deadline|tenggat|status|selesai|belum|harus|perlu|jangan)/.test(lower)) score += 2;
+      if (x.length > 180) score -= 1;
+      return { x, i, score };
+    });
+  const picked = scored
+    .slice()
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, 4)
+    .sort((a, b) => a.i - b.i)
+    .map(({ x }) => (x.length > 120 ? `${x.slice(0, 120).trim()}…` : x));
+  return picked.length ? picked : [nazTaskTitle(it)];
 }
 // Field hanya diambil bila benar-benar tertulis di pesan Albedo/Commander;
 // yang tidak tertulis dibiarkan kosong dan tampil "Belum tercatat".
@@ -8930,7 +8970,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
           ${field("Sumber keputusan", escapeHtml(it.decisionSource ?? "Belum tercatat"))}
           ${field("Tautan bukti", it.evidenceUrl ? `<a class="naz-task-evidence" href="${escapeHtml(it.evidenceUrl)}" target="_blank" rel="noopener noreferrer">Buka bukti</a>` : "Belum tercatat")}
         </div>
-        ${it.text.trim() !== title ? `<div class="naz-task-detail">${escapeHtml(it.text)}</div>` : ""}
+        <ul class="naz-task-points">${nazTaskSummaryPoints(it).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul>
         <div class="naz-task-foot"><span class="naz-task-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(it.source)}` : ""}${it.auto ? " • Otomatis" : ""}</span></div>
       </div>`;
       }).join("") : `<div class="naz-empty">${all.length ? "Tidak ada tugas yang cocok dengan filter." : "Belum ada tugas tercatat."}</div>`}

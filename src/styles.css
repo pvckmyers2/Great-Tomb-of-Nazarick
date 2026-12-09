@@ -11738,3 +11738,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-filter-toggle{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:11px 14px;margin-bottom:14px;border-radius:999px;border:1px solid rgba(201,162,39,.55);background:rgba(42,26,58,.55);color:#D4AF37;font-size:14px;font-weight:700;cursor:pointer;text-align:left}
 .naz-filter-summary{flex:1;min-width:0;color:var(--naz-ivory);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .naz-filter-panel{margin-bottom:16px}
+
+/* Isi kartu TUGAS: ringkasan poin singkat, bukan pesan panjang penuh */
+.naz-task-points{margin:10px 0 0;padding-left:18px;font-size:14px;line-height:1.5}
+.naz-task-points li{margin:3px 0;word-break:break-word}
