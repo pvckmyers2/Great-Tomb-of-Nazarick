@@ -1,4 +1,4 @@
-// Uji logika model TUGAS/Usulan (disetujui Salim-sama 2026-12-09 21:47 WIB).
+// Uji logika model TUGAS otomatis (dipulihkan Salim-sama 2026-12-09 23:15 WIB).
 // Parser diambil langsung dari src/main.ts agar yang diuji kode aslinya.
 import { readFileSync } from "node:fs";
 import assert from "node:assert";
@@ -16,12 +16,11 @@ const code = [
   .replace(/type NazStrictTask = \{[^}]*\};/g, "")
   .replace(/function nazCanonicalTaskName\(raw: string\): string \| null/g, "function nazCanonicalTaskName(raw)")
   .replace(/function nazStrictTaskLines\(text: string\): NazStrictTask\[\]/g, "function nazStrictTaskLines(text)")
-  .replace(/function nazProposalLines\(text: string\): string\[\]/g, "function nazProposalLines(text)")
   .replace(/function nazIsTaskCreator\(senderName: string, role\?: string\): boolean/g, "function nazIsTaskCreator(senderName, role)")
   .replace(/const out: NazStrictTask\[\] = \[\];/g, "const out = [];")
   .replace(/\?\? null/g, "?? null");
-const { nazStrictTaskLines, nazProposalLines, nazIsTaskCreator } =
-  new Function(`${code}; return { nazStrictTaskLines, nazProposalLines, nazIsTaskCreator };`)();
+const { nazStrictTaskLines, nazIsTaskCreator } =
+  new Function(`${code}; return { nazStrictTaskLines, nazIsTaskCreator };`)();
 
 // Positif: format tegas persis model.
 assert.deepEqual(
@@ -42,16 +41,14 @@ assert.equal(nazStrictTaskLines(
   "Tampilan TUGAS masih kosong, sebaiknya satu kartu untuk satu tugas, penanggung jawab Demiurge.").length, 0);
 assert.equal(nazStrictTaskLines(
   "Log tertulis dari Demiurge sudah diterima dan diarsipkan Titus.").length, 0);
-// Penugasan longgar lama bukan lagi tugas nyata (masuk Usulan).
+// Penugasan jelas Albedo ditangkap nazAssignmentLines (diuji di bawah).
 assert.equal(nazStrictTaskLines("Yuri Alpha ditugaskan untuk mengecek Gmail.").length, 0);
 assert.equal(nazStrictTaskLines("@Yuri Alpha, tolong cek Gmail.").length, 0);
 // Format tegas tak lengkap / nama tak dikenal ditolak.
 assert.equal(nazStrictTaskLines("TUGAS: @Yuri Alpha — mengecek Gmail").length, 0);
 assert.equal(nazStrictTaskLines("TUGAS: @Orang Asing — mengecek Gmail — besok").length, 0);
 
-// Usulan eksplisit tertangkap sebagai usulan, bukan tugas.
-assert.deepEqual(nazProposalLines("USULAN: Yuri Alpha mengecek Gmail tiap pagi."),
-  ["Yuri Alpha mengecek Gmail tiap pagi."]);
+// Baris USULAN bukan format tegas.
 assert.equal(nazStrictTaskLines("USULAN: Yuri Alpha mengecek Gmail tiap pagi.").length, 0);
 
 // Hanya Salim-sama/Albedo pembuat tugas.
@@ -60,11 +57,17 @@ assert.equal(nazIsTaskCreator("Albedo", "assistant"), true);
 assert.equal(nazIsTaskCreator("Demiurge", "assistant"), false);
 assert.equal(nazIsTaskCreator("Yuri Alpha", "assistant"), false);
 
-// UI/model terpasang di sumber.
-for (const needle of ["Jadikan tugas", "Konfirmasi jadi tugas", "Menunggu konfirmasi",
-  "nazMigrateLegacyTasksToProposals", "nazarick_proposals",
-  "Usulan bukan ARSIP resmi"]) {
+// UI/model otomatis terpasang; tombol jadikan-tugas dan daftar Usulan hilang.
+for (const needle of ["nazMigrateLegacyProposalsToAutoTasks", "isCommander",
+  "Tugas tercatat otomatis dari pembagian Commander",
+  "header-app-nazarick-emas.svg", "header-app-dewan-nazarick-emas.svg",
+  "header-tugas-nazarick-emas.svg", "header-arsip-nazarick-emas.svg",
+  'aria-label="Balas"', "ICON_REPLY"]) {
   assert(src.includes(needle), `tidak ditemukan di main.ts: ${needle}`);
+}
+for (const gone of ["Jadikan tugas", "data-naz-proposal-confirm",
+  "nazConfirmProposal", ">Balas</button>", "ARSIP KEPUTUSAN TITUS"]) {
+  assert(!src.includes(gone), `masih ada di main.ts: ${gone}`);
 }
 // ARSIP tetap tanpa Hapus.
 assert(!src.includes("data-naz-archive-delete"), "tombol Hapus ARSIP tidak boleh ada");
@@ -96,4 +99,4 @@ assert.equal(explicit[1], "Diputuskan oleh: Salim-sama");
 assert(explicit[3].startsWith("Tindak lanjut: Tindak lanjut: Demiurge"));
 assert(src.includes("nazArchiveDecisionPoints(e.text, e.source, e.createdAtMs)"));
 
-console.log("test-tugas-usulan: semua lolos");
+console.log("test-tugas-otomatis: semua lolos");

@@ -11717,8 +11717,8 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 
 /* Bubble pesan: Salin ikon saja tanpa tulisan; tombol Arsip manual dihapus
    atas perintah Salim-sama (menu ARSIP dan arsip otomatis tetap ada) */
-.group-bubble .naz-copy-btn{width:32px!important;height:32px!important;min-height:32px;padding:0!important;justify-content:center;border-radius:999px!important}
-.group-bubble .naz-copy-btn svg{width:15px;height:15px;display:block}
+.group-bubble .naz-copy-btn{width:28px!important;height:28px!important;min-height:28px;padding:0!important;justify-content:center;border-radius:999px!important}
+.group-bubble .naz-copy-btn svg{width:12px;height:12px;display:block}
 .naz-copy-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0!important;border-radius:999px}
 .naz-copy-icon-btn svg{width:14px;height:14px;display:block}
 
@@ -11744,16 +11744,6 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 /* Isi kartu TUGAS: ringkasan poin singkat, bukan pesan panjang penuh */
 .naz-task-points{margin:10px 0 0;padding-left:18px;font-size:14px;line-height:1.5}
 .naz-task-points li{margin:3px 0;word-break:break-word}
-.naz-proposal-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:22px 2px 12px;font-family:Cinzel,serif;letter-spacing:.06em;font-size:16px;font-weight:700;color:#D4AF37}
-.naz-proposal-head span{font-family:inherit;font-size:12px;color:#cbbd93;letter-spacing:0}
-.naz-proposal-card{border-style:dashed}
-.naz-proposal-status.st-menunggu-konfirmasi{color:#F2D98C}
-.naz-proposal-status.st-ditolak{color:#e8a0a0}
-.naz-proposal-status.st-dikonfirmasi{color:#a8d8a8}
-.naz-proposal-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.naz-proposal-btn{padding:8px 14px;border-radius:999px;border:1px solid rgba(201,162,39,.6);background:rgba(11,11,14,.35);color:#F2D98C;font-size:13px;font-weight:700;cursor:pointer}
-.naz-proposal-btn.primary{background:linear-gradient(180deg,var(--naz-gold2),var(--naz-gold));color:#1c1910}
-.naz-make-task-btn{padding:5px 10px;border-radius:999px;border:1px solid rgba(201,162,39,.65);background:rgba(42,26,58,.75);color:#F2D98C;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap}
 
 .naz-reply-banner{display:flex;align-items:center;gap:8px;margin:6px 10px 0;padding:7px 10px;border:1px solid rgba(201,162,39,.65);border-radius:10px;background:rgba(42,26,58,.85);color:#F5F1E6;font-size:12.5px}
 .naz-reply-banner span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -11774,3 +11764,21 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-page-header .naz-page-title{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .naz-page-header .naz-page-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .naz-great-tomb-emas{width:min(240px,58vw);height:auto;object-fit:contain;display:block;flex:none}
+
+/* Simbol bubble dikecilkan (Salim-sama 23:15 WIB): Salin, sinkron, Balas
+   ikon saja 12px dalam tombol 28px, tetap kontras dan mudah diketuk */
+.group-bubble .naz-sync-btn,.group-bubble .naz-reply-btn{width:28px!important;height:28px!important;min-height:28px;padding:0!important;justify-content:center;border-radius:999px!important;flex:0 0 auto}
+.group-bubble .naz-sync-btn svg,.group-bubble .naz-reply-btn svg{width:12px;height:12px;display:block}
+.group-bubble .group-save-ctx-wrap{gap:5px!important}
+
+/* Header full gambar emas Pandora (PANDUAN-ASET.md): tanpa teks duplikat,
+   object-fit contain + max-width agar tidak terpotong dan tetap terbaca */
+.naz-header-emas-main{height:48px;max-width:min(62vw,300px)}
+.naz-header-emas-page{height:46px;max-width:min(66vw,280px)}
+.naz-group-head-emas{min-width:0}
+.naz-header-emas-chat{height:38px;max-width:min(52vw,220px)}
+
+.naz-board-refresh-btn{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 12px;border-radius:999px;border:1px solid rgba(201,162,39,.65);background:rgba(42,26,58,.75);color:#F2D98C;font-size:12.5px;font-weight:700;cursor:pointer}
+.naz-board-refresh-btn svg{width:13px;height:13px;display:block}
+.naz-board-refresh-btn:disabled{opacity:.65;cursor:wait}
+.naz-board-refresh-btn.is-refreshing svg{animation:group-sync-spin .8s linear infinite}
