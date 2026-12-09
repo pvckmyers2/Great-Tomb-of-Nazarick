@@ -1598,7 +1598,11 @@ class AccountWebActivity : AppCompatActivity() {
                     isUserGesture: Boolean,
                     resultMsg: Message?,
                 ): Boolean {
-                    if (!isUserGesture || resultMsg == null || popupWebView != null) {
+                    // Connector OAuth often opens its popup after an async
+                    // request, so the user-gesture flag may already be gone.
+                    // The main view is restricted to provider hosts, and the
+                    // popup stays bound to this account's isolated profile.
+                    if (resultMsg == null || popupWebView != null) {
                         return false
                     }
                     if (!ownsMainView(view, spec)) return false
@@ -1846,8 +1850,12 @@ class AccountWebActivity : AppCompatActivity() {
                     ""
                 }
                 val uri = Uri.parse(url)
+                // Connector OAuth popups legitimately visit third-party
+                // hosts (GitHub, Canva, Dropbox, ...) that are not provider
+                // hosts. Keep the profile binding check and require HTTPS;
+                // the overlay header shows the actual sign-in domain.
                 if (boundName != spec.uuid ||
-                    !AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts)
+                    !uri.scheme.equals("https", ignoreCase = true)
                 ) {
                     destroyPopupWebView()
                     return
@@ -2139,7 +2147,9 @@ class AccountWebActivity : AppCompatActivity() {
                 domStorageEnabled = true
                 databaseEnabled = true
                 setSupportMultipleWindows(supportMultipleWindows)
-                javaScriptCanOpenWindowsAutomatically = false
+                // OAuth popups may open after async work, without a fresh
+                // user gesture; onCreateWindow still gates creation.
+                javaScriptCanOpenWindowsAutomatically = true
                 allowFileAccess = false
                 allowContentAccess = false
                 mediaPlaybackRequiresUserGesture = false
@@ -2276,10 +2286,12 @@ class AccountWebActivity : AppCompatActivity() {
             )
             return true
         }
-        val allowed = AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts)
-        if (!allowed && isPopup) {
-            destroyPopupWebView()
+        if (isPopup) {
+            // Allow HTTPS connector/OAuth hosts inside the bound popup;
+            // the main frame below stays restricted to provider hosts.
+            return !uri.scheme.equals("https", ignoreCase = true)
         }
+        val allowed = AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts)
         return !allowed
     }
 
