@@ -57,6 +57,27 @@ const TITUS_ARCHIVE_SYNC_INSTRUCTION: &str = "[Arsip Titus tersinkron]\nKhusus T
 /// Instruksi tugas resmi khusus Albedo sebagai koordinator: pembagian tugas
 /// dicatat ke log bersama Drive; jujur bila Drive belum terhubung.
 const ALBEDO_TASK_SYNC_INSTRUCTION: &str = "[Tugas resmi Albedo tersinkron]\nKhusus Albedo sebagai koordinator Dewan: bila kamu membagi tugas resmi atau memberi penugasan jelas kepada anggota Dewan, catat pembagian tugas itu ke file bersama Google Drive Desain Nazarick/dewan/log-keputusan.md. Baca dulu isi file itu, lalu tambahkan entri baru bertanggal di akhir, jangan menghapus atau menimpa isi lama. Setelah benar-benar tercatat, sebutkan dalam jawaban bahwa tugas sudah dicatat di log-keputusan.md. Bila Google Drive tidak terhubung di akunmu atau file itu tidak bisa diakses, nyatakan dengan jujur bahwa kamu belum bisa mencatat ke Drive dan jangan mengaku sudah tersinkron. Jangan mengarang akses Drive.";
+/// Penegasan identitas penerima dispatch: tiap anggota hanya menjawab
+/// sebagai dirinya, bukan mengaku anggota lain (mis. CZ mengaku Albedo).
+fn member_identity_instruction(name: &str, role: Option<&str>) -> String {
+  let clean_name = name.trim();
+  let is_cz = clean_name.eq_ignore_ascii_case("CZ");
+  let display_name = if is_cz {
+    "CZ (CZ2128 Delta)".to_string()
+  } else {
+    clean_name.to_string()
+  };
+  let role_part = match role.map(str::trim).filter(|r| !r.is_empty()) {
+    Some(r) if is_cz => format!(", {r}, anggota Pleiades di bawah Sebas Tian"),
+    Some(r) => format!(", {r}"),
+    None if is_cz => ", anggota Pleiades di bawah Sebas Tian".to_string(),
+    None => String::new(),
+  };
+  format!(
+    "[Identitas anggota]\nKamu adalah {display_name}{role_part}, bukan anggota lain. Jangan mengaku sebagai Albedo, Demiurge, atau anggota lain. Hanya jawab sebagai dirimu sendiri, {display_name}."
+  )
+}
+
 const REVIEW_INLINE_CHAR_LIMIT: usize = 1200;
 const REVIEW_FALLBACK_CHAR_LIMIT: usize = 4500;
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -27666,6 +27687,10 @@ impl SessionManager {
     let is_albedo = member_pairs
       .iter()
       .any(|(k, a)| k == member_key && a.to_lowercase().contains("albedo"));
+    let my_name = member_pairs
+      .iter()
+      .find(|(k, _)| k == member_key)
+      .map(|(_, a)| a.clone());
     let is_hark = member_key.provider_id.is_hark();
     let stripped_question = Self::strip_routing_mentions(raw_user_content, &member_pairs);
     let clean_question = if is_hark {
@@ -27678,6 +27703,9 @@ impl SessionManager {
     let my_role = member_role_rec
       .map(|r| r.role.trim())
       .filter(|r| !r.is_empty());
+    let identity_instruction = my_name
+      .as_deref()
+      .map(|n| member_identity_instruction(n, my_role));
     let cue_agent_role_prompt = if member_key.provider_id.is_cue() {
       cue_role_uid_from_key(member_key)
         .or_else(|| member_role_rec.and_then(|r| r.cue_agent_uid.as_deref()))
@@ -27724,6 +27752,9 @@ impl SessionManager {
 
     if is_webview_parallel {
       let mut sys_sections: Vec<String> = Vec::new();
+      if let Some(ref id) = identity_instruction {
+        sys_sections.push(id.clone());
+      }
       if needs_full_sync {
         if let Some(role) = my_role {
           sys_sections.push(format!("请侧重从「{role}」视角回答。"));
@@ -27822,6 +27853,9 @@ impl SessionManager {
       group.workflow_mode == GroupWorkflowMode::Commander && stage_clean.is_some();
 
     let mut sys_sections: Vec<String> = Vec::new();
+    if let Some(ref id) = identity_instruction {
+      sys_sections.push(id.clone());
+    }
     if needs_full_sync {
       if let Some(role) = my_role {
         if is_commander_stage && is_hark {
@@ -34624,5 +34658,17 @@ mod tests {
       410
     );
     let _ = std::fs::remove_dir_all(&temp_dir);
+  }
+
+  #[test]
+  fn member_identity_instruction_names_each_member() {
+    let cz = member_identity_instruction("CZ", Some("Pleiades, teknis dan otomasi"));
+    assert!(cz.contains("Kamu adalah CZ (CZ2128 Delta)"));
+    assert!(cz.contains("anggota Pleiades di bawah Sebas Tian"));
+    assert!(cz.contains("bukan anggota lain"));
+    assert!(cz.contains("Jangan mengaku sebagai Albedo, Demiurge, atau anggota lain"));
+    let albedo = member_identity_instruction("Albedo", Some("Overseer, koordinator Dewan"));
+    assert!(albedo.contains("Kamu adalah Albedo, Overseer, koordinator Dewan"));
+    assert!(albedo.contains("Hanya jawab sebagai dirimu sendiri, Albedo"));
   }
 }
