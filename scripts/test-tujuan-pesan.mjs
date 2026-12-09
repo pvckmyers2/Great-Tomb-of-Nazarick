@@ -1,0 +1,40 @@
+// Uji tujuan pesan (butir 6 Tingkat 1, lampu hijau 2026-12-10 01:45 WIB):
+// prompt relay wajib ke utas tetap tersimpan anggota, terverifikasi ID/judul,
+// tidak cocok = jangan ketik/kirim dan gagal terlihat.
+import { readFileSync } from "node:fs";
+import assert from "node:assert";
+
+const sm = readFileSync(new URL("../src-tauri/src/session_manager.rs", import.meta.url), "utf8");
+const pm = readFileSync(new URL("../src-tauri/src/protocol_muse.rs", import.meta.url), "utf8");
+const st = readFileSync(new URL("../src-tauri/src/storage.rs", import.meta.url), "utf8");
+const sa = readFileSync(new URL("../src-tauri/src/site_adapters.rs", import.meta.url), "utf8");
+
+// Binding menyimpan judul utas tetap (mis. "Titus — Dewan Nazarick").
+assert(st.includes("pub thread_title: String"), "thread_title tidak ada di binding");
+assert(sm.includes("Titus — Dewan Nazarick"), "contoh judul utas Titus tidak ada");
+
+// WebView: navigasi ke utas tersimpan + verifikasi URL dan judul sebelum ketik.
+assert(sm.includes("async fn prepare_group_member_thread(") && sm.includes(") -> Result<(), String>"),
+  "prepare_group_member_thread harus bisa gagal terlihat");
+assert(sm.includes("Tujuan pesan tidak cocok"), "verifikasi ID utas tidak ada");
+assert(sm.includes("Judul utas tidak cocok"), "verifikasi judul utas tidak ada");
+assert(sm.includes("Prompt tidak diketik"), "gagal harus menghentikan pengetikan");
+assert(sm.includes("if let Err(err) = self\n      .prepare_group_member_thread"),
+  "pemanggil harus menampilkan error dan berhenti");
+
+// Utas terkunci per akun: binding lama tidak ditimpa utas lain.
+assert(sm.includes("Utas tetap terkunci per akun"), "penguncian utas per akun tidak ada");
+
+// Muse adapter mengenali URL utas agar binding bisa tersimpan/terverifikasi.
+assert(sa.includes('thread_url_patterns: svec(&["/c/", "/chat/", "chat_id=", "chatId="])'),
+  "pola URL utas Muse tidak ada");
+
+// Protocol Muse: ID utas diekstrak dan dikirim sebagai chat_id;
+// binding tanpa ID utas ditolak, tidak jatuh ke chat utama.
+assert(pm.includes("pub fn extract_muse_chat_id"), "ekstraksi ID utas tidak ada");
+assert(pm.includes('chat_body["chat_id"]'), "chat_id tidak dikirim ke /chat/stream");
+assert(pm.includes("Prompt tidak dikirim"), "binding invalid harus menolak kirim");
+assert(sm.includes("bound_thread_url.as_deref(),\n        )\n        .await\n    };\n    let outcome = auto_resolve_protocol_approvals"),
+  "giliran grup harus meneruskan utas tetap tersimpan");
+
+console.log("test-tujuan-pesan: OK");

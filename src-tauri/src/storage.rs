@@ -638,6 +638,10 @@ pub enum GroupWorkflowMode {
 pub struct GroupThreadBinding {
   pub member: AccountKey,
   pub thread_url: String,
+  /// Judul utas tetap anggota (mis. "Titus — Dewan Nazarick"); diverifikasi
+  /// sebelum prompt relay diketik/dikirim.
+  #[serde(default)]
+  pub thread_title: String,
   #[serde(default)]
   pub updated_at_ms: u64,
 }
@@ -2654,9 +2658,16 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
             .or_else(|| tb_obj.get("updated_at_ms"))
             .and_then(|v| v.as_u64())
             .unwrap_or_else(now_ms);
+          let thread_title = tb_obj
+            .get("threadTitle")
+            .or_else(|| tb_obj.get("thread_title"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
           thread_bindings.push(GroupThreadBinding {
             member: m_key,
             thread_url,
+            thread_title,
             updated_at_ms,
           });
         }

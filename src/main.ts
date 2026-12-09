@@ -6753,7 +6753,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           if (binding) {
             try {
               const u = new URL(binding.threadUrl);
-              boundShort = `${u.hostname}${u.pathname}`;
+              boundShort = binding.threadTitle?.trim() || `${u.hostname}${u.pathname}`;
             } catch {
               boundShort = binding.threadUrl;
             }

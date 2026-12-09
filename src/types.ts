@@ -339,6 +339,7 @@ export type GroupWorkflowMode = "parallel" | "review" | "a2a_relay" | "commander
 export interface GroupThreadBinding {
   member: AccountKey;
   threadUrl: string;
+  threadTitle?: string;
   updatedAtMs: number;
 }
 

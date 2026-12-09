@@ -6048,6 +6048,7 @@ impl SessionManager {
     prompt: &str,
     attachments: &[crate::protocol_client::DirectUploadAttachment],
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    bound_thread_url: Option<&str>,
   ) -> crate::protocol_client::ProtocolOutcome<crate::protocol_client::ProtocolReply> {
     let base_key = base_account_key(key);
     {
@@ -6070,6 +6071,7 @@ impl SessionManager {
       attachments,
       progress_tx,
       Some(&muse_auto),
+      bound_thread_url,
     )
     .await;
     let mut locked = self.inner.lock().await;
@@ -14050,6 +14052,7 @@ impl SessionManager {
                 prompt_to_send,
                 &attachments,
                 Some(prog_tx.clone()),
+                bound_thread_url.as_deref(),
               )
               .await
           } else if key.provider_id.is_xiaodou() {
@@ -27315,17 +27318,20 @@ impl SessionManager {
     group_id: &str,
     member_key: &AccountKey,
     wv: &tauri::Webview,
-  ) {
+  ) -> Result<(), String> {
+    // Tujuan pesan (butir 6 Tingkat 1): sebelum prompt relay diketik, wajib
+    // navigasi ke utas tetap tersimpan anggota itu dan verifikasi ID/judul
+    // utas cocok. Tidak cocok = jangan ketik, gagal terlihat oleh pemanggil.
     let Ok(cur_url) = wv.url() else {
-      return;
+      return Err("Tujuan pesan gagal diverifikasi: URL akun tidak terbaca.".to_string());
     };
-    let (app_data_dir, spec_opt, bound_url) = {
+    let (app_data_dir, spec_opt, bound) = {
       let locked = self.inner.lock().await;
       let spec = resolve_provider(&member_key.provider_id);
       let group_opt = locked.store.group_chats.iter().find(|g| g.id == group_id);
       let bound = group_opt
         .and_then(|g| g.thread_bindings.iter().find(|tb| &tb.member == member_key))
-        .map(|tb| tb.thread_url.clone())
+        .map(|tb| (tb.thread_url.clone(), tb.thread_title.clone()))
         .or_else(|| {
           if !member_key.provider_id.is_cue() {
             return None;
@@ -27339,33 +27345,65 @@ impl SessionManager {
             .iter()
             .find(|a| a.provider_id == member_key.provider_id && a.uuid == member_key.uuid)
             .and_then(|a| a.cue_agents.iter().find(|p| p.agent_uid == aid))
-            .map(|p| format!("https://cue.im/chat/{}", p.session_uid))
+            .map(|p| (format!("https://cue.im/chat/{}", p.session_uid), String::new()))
         });
       (locked.app_data_dir.clone(), spec, bound)
     };
     let Some(spec) = spec_opt else {
-      return;
+      return Ok(());
     };
     let cur_host = cur_url.host_str().unwrap_or("");
     let adapter = site_adapters::resolve_adapter_for_host(&app_data_dir, cur_host);
     if adapter.thread_url_patterns.is_empty() {
-      return;
+      return Ok(());
     }
 
-    if let Some(bound_str) = bound_url {
-      if let Ok(target_url) = Url::parse(&bound_str) {
-        if matches!(
-          classify_top_level_url(&spec, &target_url, false),
-          NavigationDecision::AllowHttps
-        ) && Self::normalize_url_for_thread(&target_url)
-          != Self::normalize_url_for_thread(&cur_url)
-        {
-          if wv.navigate(target_url).is_ok() {
-            Self::wait_webview_settled(wv, 24).await;
-          }
+    if let Some((bound_str, bound_title)) = bound {
+      let target_url = Url::parse(&bound_str).map_err(|_| {
+        format!("Tujuan pesan gagal: utas tetap tersimpan tidak valid ({bound_str}). Prompt tidak diketik.")
+      })?;
+      if !matches!(
+        classify_top_level_url(&spec, &target_url, false),
+        NavigationDecision::AllowHttps
+      ) {
+        return Err(format!(
+          "Tujuan pesan gagal: utas tetap tersimpan ditolak ({bound_str}). Prompt tidak diketik."
+        ));
+      }
+      if Self::normalize_url_for_thread(&target_url)
+        != Self::normalize_url_for_thread(&cur_url)
+      {
+        wv.navigate(target_url.clone()).map_err(|e| {
+          format!("Tujuan pesan gagal: tidak bisa navigasi ke utas tetap {bound_str}: {e}. Prompt tidak diketik.")
+        })?;
+        Self::wait_webview_settled(wv, 24).await;
+      }
+      // Verifikasi ID utas: URL sekarang wajib sama dengan utas tersimpan.
+      let now_url = wv.url().map_err(|_| {
+        "Tujuan pesan gagal diverifikasi: URL sesudah navigasi tidak terbaca. Prompt tidak diketik."
+          .to_string()
+      })?;
+      if Self::normalize_url_for_thread(&now_url)
+        != Self::normalize_url_for_thread(&target_url)
+      {
+        return Err(format!(
+          "Tujuan pesan tidak cocok: sekarang di {}, seharusnya utas tetap {}. Prompt tidak diketik.",
+          now_url, bound_str
+        ));
+      }
+      // Verifikasi judul utas bila tercatat (mis. "Titus — Dewan Nazarick").
+      if !bound_title.trim().is_empty() {
+        let page_title = Self::eval_json_callback(wv, "document.title || ''")
+          .await
+          .and_then(|v| v.as_str().map(ToString::to_string))
+          .unwrap_or_default();
+        if !page_title.trim().is_empty() && !page_title.contains(bound_title.trim()) {
+          return Err(format!(
+            "Judul utas tidak cocok: halaman \"{page_title}\", seharusnya \"{bound_title}\". Prompt tidak diketik."
+          ));
         }
       }
-      return;
+      return Ok(());
     }
 
     let cur_str = cur_url.as_str();
@@ -27374,7 +27412,7 @@ impl SessionManager {
       .iter()
       .any(|p| !p.is_empty() && cur_str.contains(p));
     if !on_existing_thread {
-      return;
+      return Ok(());
     }
 
     if !adapter.new_chat_selectors.is_empty() {
@@ -27385,7 +27423,7 @@ impl SessionManager {
         .unwrap_or(false)
       {
         Self::wait_webview_settled(wv, 14).await;
-        return;
+        return Ok(());
       }
     }
 
@@ -27405,6 +27443,7 @@ impl SessionManager {
         }
       }
     }
+    Ok(())
   }
 
   async fn save_group_thread_url_binding(
@@ -27413,6 +27452,19 @@ impl SessionManager {
     group_id: &str,
     member_key: &AccountKey,
     thread_url: String,
+  ) {
+    self
+      .save_group_thread_binding_titled(app, group_id, member_key, thread_url, "")
+      .await;
+  }
+
+  async fn save_group_thread_binding_titled(
+    &self,
+    app: &AppHandle,
+    group_id: &str,
+    member_key: &AccountKey,
+    thread_url: String,
+    thread_title: &str,
   ) {
     let Ok(parsed_url) = Url::parse(&thread_url) else {
       return;
@@ -27441,15 +27493,19 @@ impl SessionManager {
         .iter_mut()
         .find(|tb| &tb.member == member_key)
       {
-        if existing.thread_url == thread_url {
+        // Utas tetap terkunci per akun: binding lama tidak ditimpa utas lain.
+        if existing.thread_url != thread_url {
           return;
         }
-        existing.thread_url = thread_url;
+        if existing.thread_title.trim().is_empty() && !thread_title.trim().is_empty() {
+          existing.thread_title = thread_title.trim().to_string();
+        }
         existing.updated_at_ms = now_ms();
       } else {
         g.thread_bindings.push(GroupThreadBinding {
           member: member_key.clone(),
           thread_url,
+          thread_title: thread_title.trim().to_string(),
           updated_at_ms: now_ms(),
         });
       }
@@ -27487,8 +27543,12 @@ impl SessionManager {
       return;
     }
 
+    let page_title = Self::eval_json_callback(wv, "document.title || ''")
+      .await
+      .and_then(|v| v.as_str().map(ToString::to_string))
+      .unwrap_or_default();
     self
-      .save_group_thread_url_binding(app, group_id, member_key, cur_str)
+      .save_group_thread_binding_titled(app, group_id, member_key, cur_str, &page_title)
       .await;
   }
 
@@ -29407,6 +29467,7 @@ impl SessionManager {
           &prompt,
           &user_uploads,
           Some(prog_tx.clone()),
+          bound_thread_url.as_deref(),
         )
         .await
     };
@@ -30447,9 +30508,23 @@ impl SessionManager {
         }
       };
 
-    self
+    if let Err(err) = self
       .prepare_group_member_thread(group_id, member_key, &wv)
-      .await;
+      .await
+    {
+      self
+        .update_group_message_state(
+          app,
+          group_id,
+          msg_id,
+          GroupReplyStatus::Error,
+          Some(String::new()),
+          Some(Some(err)),
+          true,
+        )
+        .await;
+      return None;
+    }
 
     for retry_round in 0..2usize {
       Self::wake_and_settle_group_webview(&wv).await;
@@ -32096,6 +32171,7 @@ impl SessionManager {
               prompt,
               attachments,
               progress_tx.clone(),
+              None,
             )
             .await
         } else if key.provider_id.is_xiaodou() {
@@ -33910,6 +33986,7 @@ mod tests {
         thread_bindings: vec![GroupThreadBinding {
           member: k3.clone(),
           thread_url: "https://muse.ai/c/bound-1".to_string(),
+          thread_title: "Titus — Dewan Nazarick".to_string(),
           updated_at_ms: 1,
         }],
       });

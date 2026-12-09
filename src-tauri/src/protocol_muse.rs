@@ -4535,6 +4535,31 @@ async fn stream_muse_reply(
   }
 }
 
+
+/// ID utas Muse dari URL utas tetap tersimpan (…/c/<id>, …/chat/<id>,
+/// ?chat_id=<id>). None bila URL bukan utas (mis. chat utama).
+pub fn extract_muse_chat_id(thread_url: &str) -> Option<String> {
+  let parsed = url::Url::parse(thread_url.trim()).ok()?;
+  for (k, v) in parsed.query_pairs() {
+    if (k == "chat_id" || k == "chatId") && !v.trim().is_empty() {
+      return Some(v.trim().to_string());
+    }
+  }
+  let segs: Vec<&str> = parsed
+    .path_segments()
+    .map(|it| it.filter(|s| !s.is_empty()).collect())
+    .unwrap_or_default();
+  for pair in segs.windows(2) {
+    if pair[0] == "c" || pair[0] == "chat" {
+      let id = pair[1].trim();
+      if !id.is_empty() {
+        return Some(id.to_string());
+      }
+    }
+  }
+  None
+}
+
 #[cfg_attr(not(desktop), allow(dead_code))]
 pub async fn send_and_stream_reply(
   proxy_url: Option<&url::Url>,
@@ -4550,6 +4575,7 @@ pub async fn send_and_stream_reply(
     attachments,
     progress_tx,
     None,
+    None,
   )
   .await
 }
@@ -4561,10 +4587,24 @@ pub async fn send_and_stream_reply_with_auto_approve(
   attachments: &[DirectUploadAttachment],
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
   auto_approve: Option<&MuseInlineAutoApprove<'_>>,
+  bound_thread_url: Option<&str>,
 ) -> ProtocolOutcome<ProtocolReply> {
   if cookie_header.trim().is_empty() {
     return ProtocolOutcome::NeedsAuth("缺少 Muse 登录 Cookie".to_string());
   }
+  // Tujuan pesan: utas tetap tersimpan wajib terverifikasi ID-nya sebelum
+  // prompt dikirim; binding tanpa ID utas = jangan kirim ke chat utama.
+  let bound_chat_id = match bound_thread_url {
+    Some(u) if !u.trim().is_empty() => match extract_muse_chat_id(u) {
+      Some(id) => Some(id),
+      None => {
+        return ProtocolOutcome::FallbackWebView(format!(
+          "Tujuan pesan tidak cocok: utas tetap tersimpan ({u}) bukan utas ber-ID. Prompt tidak dikirim."
+        ));
+      }
+    },
+    _ => None,
+  };
   let client = match build_protocol_http_client(proxy_url, 30) {
     Ok(c) => c,
     Err(e) => return ProtocolOutcome::FallbackWebView(e),
@@ -4598,12 +4638,15 @@ pub async fn send_and_stream_reply_with_auto_approve(
   }
 
   let node_id = Uuid::new_v4().hyphenated().to_string();
-  let chat_body = serde_json::json!({
+  let mut chat_body = serde_json::json!({
     "items": items,
     "node_id": node_id,
     "capabilities": ["delta_stream"]
-  })
-  .to_string();
+  });
+  if let Some(chat_id) = &bound_chat_id {
+    chat_body["chat_id"] = serde_json::json!(chat_id);
+  }
+  let chat_body = chat_body.to_string();
   let stream_sid = conn.alloc_stream_id();
   if let Err(e) = conn
     .send_request_with_id(stream_sid, SERVICE_DAEMON, "POST", "/chat/stream", chat_body.as_bytes())
@@ -4612,7 +4655,7 @@ pub async fn send_and_stream_reply_with_auto_approve(
     return ProtocolOutcome::FallbackWebView(format!("Muse chat.stream 发送失败: {e}"));
   }
 
-  stream_muse_reply(
+  let outcome = stream_muse_reply(
     &mut conn,
     &client,
     cookie_header,
@@ -4622,7 +4665,16 @@ pub async fn send_and_stream_reply_with_auto_approve(
     Some(stream_sid),
     auto_approve,
   )
-  .await
+  .await;
+  match outcome {
+    ProtocolOutcome::Ok(mut reply) => {
+      if reply.thread_url.is_none() {
+        reply.thread_url = bound_thread_url.map(ToString::to_string);
+      }
+      ProtocolOutcome::Ok(reply)
+    }
+    other => other,
+  }
 }
 
 pub async fn resolve_approval_and_resume(
@@ -5167,5 +5219,22 @@ mod tests {
     // Duplicate identical agent.status must NOT trigger status_sig_changed
     let same_sig = (Some("root".to_string()), "waiting_for_subagents".to_string(), 1);
     assert_eq!(state.last_status_sig.as_ref(), Some(&same_sig));
+  }
+  #[test]
+  fn extract_muse_chat_id_from_bound_thread() {
+    // Utas tetap Titus mendarat di utasnya, bukan chat utama.
+    assert_eq!(
+      extract_muse_chat_id("https://muse.ai/c/abc-123").as_deref(),
+      Some("abc-123")
+    );
+    assert_eq!(
+      extract_muse_chat_id("https://muse.ai/chat/xyz-9").as_deref(),
+      Some("xyz-9")
+    );
+    assert_eq!(
+      extract_muse_chat_id("https://muse.ai/?chat_id=q-1").as_deref(),
+      Some("q-1")
+    );
+    assert_eq!(extract_muse_chat_id("https://muse.ai/"), None);
   }
 }
