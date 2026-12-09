@@ -26123,6 +26123,17 @@ impl SessionManager {
     Ok((best.key.clone(), best.alias.clone()))
   }
 
+  // Prioritas penargetan Dewan (disetujui 22:11 WIB):
+  // 1 balasan bubble tertentu, 2 @nama tegas, 3 Semua anggota.
+  fn bubble_reply_dispatch_target(
+    reply_sender: Option<&AccountKey>,
+    eligible_members: &[(AccountKey, String)],
+  ) -> Option<(AccountKey, String)> {
+    let raw = reply_sender?;
+    let key = Self::normalize_group_member_key(raw)?;
+    eligible_members.iter().find(|(ek, _)| ek == &key).cloned()
+  }
+
   #[cfg_attr(not(desktop), allow(dead_code))]
   fn resolve_group_dispatch_targets_locked(
     locked: &mut InnerState,
@@ -26131,8 +26142,19 @@ impl SessionManager {
     eligible_members: &[(AccountKey, String)],
     target_members: Option<Vec<AccountKey>>,
     auto_channels: Option<Vec<String>>,
+    reply_sender: Option<AccountKey>,
     now: u64,
   ) -> Result<Vec<(AccountKey, String, Option<ProviderId>)>, String> {
+    // Balasan bubble menang atas @nama dan Semua anggota: hanya
+    // pengirim bubble itu yang menerima pesan awal.
+    if let Some((key, alias)) =
+      Self::bubble_reply_dispatch_target(reply_sender.as_ref(), eligible_members)
+    {
+      return Ok(vec![(key, alias, None)]);
+    }
+    if reply_sender.is_some() {
+      return Err("Anggota pemilik bubble yang dibalas belum bisa menerima pesan".to_string());
+    }
     let (mention_all, mut mentioned_keys) =
       Self::parse_at_mentions(trimmed_content, eligible_members);
     if !mention_all && mentioned_keys.is_empty() {
@@ -26292,10 +26314,11 @@ impl SessionManager {
     content: String,
     target_members: Option<Vec<AccountKey>>,
     auto_channels: Option<Vec<String>>,
+    reply_to_msg_id: Option<String>,
     attachments: Option<Vec<crate::protocol_client::DirectUploadAttachment>>,
   ) -> Result<ManagerSnapshot, String> {
     self
-      .send_group_message_inner(app, group_id, content, target_members, auto_channels, None, attachments)
+      .send_group_message_inner(app, group_id, content, target_members, auto_channels, reply_to_msg_id, None, attachments)
       .await
       .map(|(snap, _)| snap)
   }
@@ -26308,6 +26331,7 @@ impl SessionManager {
     content: String,
     target_members: Option<Vec<AccountKey>>,
     auto_channels: Option<Vec<String>>,
+    reply_to_msg_id: Option<String>,
     sender_name_override: Option<String>,
     attachments: Option<Vec<crate::protocol_client::DirectUploadAttachment>>,
   ) -> Result<(ManagerSnapshot, String), String> {
@@ -26327,7 +26351,7 @@ impl SessionManager {
       if trimmed.chars().count() > 4000 {
         return Err("单条群聊消息不能超过 4000 字".to_string());
       }
-      let effective_raw_content = if trimmed.is_empty() {
+      let mut effective_raw_content = if trimmed.is_empty() {
         "请查看并处理我上传的附件。".to_string()
       } else {
         trimmed.clone()
@@ -26357,7 +26381,25 @@ impl SessionManager {
         }
 
         let ts = now_ms();
-        let has_explicit_targets = target_members.as_ref().is_some_and(|v| !v.is_empty())
+        // Balasan bubble tertentu: pengirim bubble itu tujuan prioritas 1.
+        let reply_bubble = match reply_to_msg_id.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+          Some(mid) => {
+            let msg = locked.store.group_chats[g_idx]
+              .messages
+              .iter()
+              .find(|m| m.id == mid)
+              .ok_or_else(|| "Bubble yang dibalas tidak ditemukan".to_string())?;
+            let sender = msg
+              .sender
+              .clone()
+              .ok_or_else(|| "Bubble ini tidak mempunyai anggota tujuan".to_string())?;
+            let preview: String = msg.content.trim().chars().take(240).collect();
+            Some((sender, msg.sender_name.clone(), preview))
+          }
+          None => None,
+        };
+        let has_explicit_targets = reply_bubble.is_some()
+          || target_members.as_ref().is_some_and(|v| !v.is_empty())
           || auto_channels.as_ref().is_some_and(|v| !v.is_empty())
           || trimmed.contains('@');
         let target_accounts = Self::resolve_group_dispatch_targets_locked(
@@ -26367,6 +26409,7 @@ impl SessionManager {
           &eligible_members,
           target_members,
           auto_channels,
+          reply_bubble.as_ref().map(|(k, _, _)| k.clone()),
           ts,
         )?;
 
@@ -26397,6 +26440,13 @@ impl SessionManager {
           remote_id: None,
           note_actions: Vec::new(),
         };
+        if let Some((_, reply_name, preview)) = &reply_bubble {
+          if !preview.is_empty() {
+            effective_raw_content = format!(
+              "[Membalas bubble @{reply_name}: \u{201c}{preview}\u{201d}]\n\n{effective_raw_content}"
+            );
+          }
+        }
         let sync_user_msg = Self::sanitize_sync_message_for_event(&user_msg);
         locked.store.group_chats[g_idx].messages.push(user_msg);
 
@@ -32475,6 +32525,7 @@ impl SessionManager {
         content.to_string(),
         target_members,
         None,
+        None,
         Some(sender_label.to_string()),
         None,
       )
@@ -33373,6 +33424,47 @@ mod tests {
     );
   }
 
+  #[test]
+  fn targeting_bubble_reply_wins_over_at_name_and_all() {
+    let mk = |n: u32, alias: &str| {
+      (
+        AccountKey {
+          provider_id: ProviderId::muse(),
+          uuid: format!("00000000-0000-4000-8000-{n:012}"),
+        },
+        alias.to_string(),
+      )
+    };
+    let members = vec![mk(1, "Albedo"), mk(2, "Demiurge"), mk(3, "Yuri Alpha")];
+    // Bubble Albedo menang walau isi menyebut @Demiurge + Semua anggota.
+    let (mention_all, mentioned) =
+      SessionManager::parse_at_mentions("@Demiurge, semua anggota dengarkan", &members);
+    assert!(!mention_all);
+    assert_eq!(mentioned, vec![members[1].0.clone()]);
+    assert_eq!(
+      SessionManager::bubble_reply_dispatch_target(Some(&members[0].0), &members),
+      Some(members[0].clone())
+    );
+    // Bubble menang atas panggilan Semua anggota murni.
+    let (all, _) = SessionManager::parse_at_mentions("Semua anggota, laporkan", &members);
+    assert!(all);
+    assert_eq!(
+      SessionManager::bubble_reply_dispatch_target(Some(&members[2].0), &members),
+      Some(members[2].clone())
+    );
+    // Tanpa bubble: tidak ada target prioritas 1 (@nama/Semua anggota jalan).
+    assert_eq!(
+      SessionManager::bubble_reply_dispatch_target(None, &members),
+      None
+    );
+    // Pemilik bubble di luar anggota yang layak: tidak lolos diam-diam.
+    let outsider = mk(9, "Orang Luar");
+    assert_eq!(
+      SessionManager::bubble_reply_dispatch_target(Some(&outsider.0), &members),
+      None
+    );
+  }
+
   #[cfg(desktop)]
   #[tokio::test]
   async fn group_turn_prompt_differential_sync_relay_and_rename() {
@@ -34041,6 +34133,7 @@ mod tests {
       &eligible,
       Some(vec![m2.clone()]),
       Some(vec!["muse".to_string(), "hark".to_string()]),
+      None,
       10_000,
     )
     .unwrap();
@@ -34058,6 +34151,7 @@ mod tests {
       &eligible,
       Some(vec![m1.clone()]),
       Some(vec!["muse".to_string(), "hark".to_string()]),
+      None,
       11_000,
     )
     .unwrap();
@@ -34066,6 +34160,21 @@ mod tests {
     assert_eq!(routed_chip[0].2, None);
     assert_eq!(routed_chip[1].0, h2);
     assert_eq!(routed_chip[1].2, Some(ProviderId::hark()));
+
+    // Balasan bubble menang atas @nama, Semua anggota, chip, dan auto.
+    let routed_bubble = SessionManager::resolve_group_dispatch_targets_locked(
+      &mut locked,
+      "g-mutex-1",
+      "@Muse1 semua anggota dengarkan",
+      &eligible,
+      Some(vec![m1.clone()]),
+      Some(vec!["hark".to_string()]),
+      Some(h2.clone()),
+      12_000,
+    )
+    .unwrap();
+    assert_eq!(routed_bubble.len(), 1);
+    assert_eq!(routed_bubble[0].0, h2);
 
     drop(locked);
     let _ = std::fs::remove_dir_all(&temp_dir);
@@ -34644,6 +34753,7 @@ mod tests {
       "g-cmd-1",
       "帮我设计登录模块并补充测试",
       &eligible,
+      None,
       None,
       None,
       100,

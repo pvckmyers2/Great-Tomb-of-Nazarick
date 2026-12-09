@@ -2021,6 +2021,9 @@ const groupDrafts: Record<string, string> = {};
 const groupAttachedFiles: Record<string, DirectDraftAttachment[]> = {};
 const groupTargets: Record<string, AccountKey[]> = {};
 const groupAutoChannels: Record<string, string[]> = {};
+// Balasan bubble tertentu per ruang: prioritas penargetan 1 (22:11 WIB).
+type NazBubbleReply = { msgId: string; senderName: string; preview: string };
+const groupBubbleReply: Record<string, NazBubbleReply | null> = {};
 let newTopicConfirmGroupId: string | null = null;
 type ChatScrollState = {
   scrollTop: number;
@@ -11078,13 +11081,31 @@ function renderMessageTextWithMentions(content: string, memberAliases: string[])
   return out || renderPlainTextWithMentions(content, memberAliases);
 }
 
+// Prioritas penargetan: 1 balasan bubble, 2 @nama tegas,
+// 3 Semua anggota hanya bila tidak ada nama.
+function nazTargetPriority(
+  replyMsgId: string | null,
+  hasMention: boolean,
+  isAll: boolean
+): "bubble" | "mention" | "all" {
+  if (replyMsgId) return "bubble";
+  if (hasMention && !isAll) return "mention";
+  return "all";
+}
+
+function nazBubbleReplyHint(replyName: string | null, modeLabel: string): string | null {
+  if (!replyName) return null;
+  return `Tujuan: membalas bubble @${replyName} · Mode: ${modeLabel}`;
+}
+
 function formatComposerHintText(
   draft: string,
   selectedTargets: AccountKey[],
   members: Array<{ key: AccountKey; alias: string; categoryId: string }>,
   workflowMode: GroupWorkflowMode = "parallel",
   maxRelayHops = 2,
-  selectedAutoChannels: Array<{ id: string; label: string }> = []
+  selectedAutoChannels: Array<{ id: string; label: string }> = [],
+  replyName: string | null = null
 ): string {
   // Tujuan selalu ditampilkan sebelum kirim. @nama menang atas
   // "Semua anggota"; multi-mention antre berurutan.
@@ -11099,6 +11120,8 @@ function formatComposerHintText(
           : workflowMode === "free_discussion"
             ? "Diskusi Bebas (tanpa batas giliran, Albedo menjaga topik; ganti mode untuk menghentikan)"
             : "Paralel";
+  const bubbleHint = nazBubbleReplyHint(replyName, modeLabel);
+  if (bubbleHint) return bubbleHint;
   if (inline.hasMention) {
     if (inline.isAll) {
       return `Tujuan: Semua anggota · Mode: ${modeLabel}`;
@@ -11266,7 +11289,8 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     composerMembers,
     workflowMode,
     maxRelayHops,
-    selectedAutoChannels
+    selectedAutoChannels,
+    groupBubbleReply[activeGroup.id]?.senderName ?? null
   );
   const knowledgeCount =
     (activeGroup.sharedContext?.trim() ? 1 : 0) +
@@ -11345,7 +11369,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             }
             if (msg.role === "user") {
               const targetSummary =
-                !msg.content.includes("@") &&
                 msg.targets.length > 0 &&
                 msg.targets.length < activeGroup.members.length
                   ? `<div class="group-msg-targets">@${msg.targets
@@ -11454,9 +11477,11 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               : "";
             const makeTaskBtnHtml = msg.content.trim() && msg.status === "done"
               ? `<button class="naz-make-task-btn" data-naz-make-task-msg-id="${escapeHtml(msg.id)}" type="button">Jadikan tugas</button>` : "";
+            const replyBtnHtml = senderKey && msg.content.trim() && msg.status === "done"
+              ? `<button class="naz-make-task-btn naz-reply-btn" data-naz-reply-msg-id="${escapeHtml(msg.id)}" type="button">Balas</button>` : "";
             const pinHoverAction =
-              syncBtnHtml || pinBtnHtml || copyBtnHtml || makeTaskBtnHtml
-                ? `<div class="group-save-ctx-wrap ${isSyncing ? "is-active" : ""}">${copyBtnHtml}${syncBtnHtml}${pinBtnHtml}${makeTaskBtnHtml}</div>`
+              syncBtnHtml || pinBtnHtml || copyBtnHtml || makeTaskBtnHtml || replyBtnHtml
+                ? `<div class="group-save-ctx-wrap ${isSyncing ? "is-active" : ""}">${copyBtnHtml}${syncBtnHtml}${pinBtnHtml}${replyBtnHtml}${makeTaskBtnHtml}</div>`
                 : "";
 
             const groupApprovalCard =
@@ -11877,6 +11902,11 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
         <div id="group-target-hint" class="group-composer-hint">${escapeHtml(targetHint)}</div>
         `
         }
+        ${(() => {
+          const br = groupBubbleReply[activeGroup.id];
+          if (!br) return "";
+          return `<div class="naz-reply-banner"><span>Membalas bubble <strong>@${escapeHtml(br.senderName)}</strong>: ${escapeHtml(br.preview)}</span><button class="naz-reply-cancel" data-naz-reply-cancel type="button" title="Batalkan balasan" aria-label="Batalkan balasan">×</button></div>`;
+        })()}
         <div class="group-input-wrap">
           <div id="group-mention-menu" class="group-mention-menu" hidden></div>
           <div id="group-slash-menu" class="group-mention-menu slash-menu" hidden></div>
@@ -13243,6 +13273,29 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  document.querySelectorAll<HTMLButtonElement>("[data-naz-reply-msg-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const activeGroup = state.activeGroupId
+        ? state.groupChats.find((g) => g.id === state.activeGroupId)
+        : undefined;
+      const msg = activeGroup?.messages.find((m) => m.id === btn.dataset.nazReplyMsgId);
+      if (!activeGroup || !msg?.sender) return;
+      groupBubbleReply[activeGroup.id] = {
+        msgId: msg.id,
+        senderName: resolveGroupMessageSenderName(state, msg),
+        preview: msg.content.trim().replace(/\s+/g, " ").slice(0, 120),
+      };
+      rerenderPreservingScroll();
+      document.querySelector<HTMLTextAreaElement>("#group-chat-input")?.focus();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-naz-reply-cancel]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.activeGroupId) groupBubbleReply[state.activeGroupId] = null;
+      rerenderPreservingScroll();
+    });
+  });
+
   document.querySelectorAll<HTMLButtonElement>("[data-save-note-group-id]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const mid = btn.dataset.saveNoteGroupId;
@@ -13605,8 +13658,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       providerShort: memberProviderTag(m.providerId),
     }));
     const inline = extractComposerAtMentions(combinedContent, membersForMention);
+    const bubbleReply = groupBubbleReply[gid] ?? null;
+    const priority = nazTargetPriority(bubbleReply?.msgId ?? null, inline.hasMention, inline.isAll);
     let chosenAutoChannels: string[] = [];
-    if (!inline.isAll) {
+    if (priority !== "bubble" && !inline.isAll) {
       const explicitForConflict = inline.hasMention ? inline.targets : chosen;
       const conflictCats = new Set(
         explicitForConflict.map((t) => resolveMemberCategory(state, t).id)
@@ -13625,6 +13680,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     forceChatScrollBottomKeys.add(`group:${gid}`);
     groupDrafts[gid] = "";
     groupAttachedFiles[gid] = [];
+    if (priority === "bubble") groupBubbleReply[gid] = null;
     render();
     restoreScrollPosition();
     let ok = false;
@@ -13632,8 +13688,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       ok = await callCommand("send_group_message", {
         groupId: gid,
         content: combinedContent,
-        targetMembers: chosen.length > 0 ? chosen : null,
-        autoChannels: chosenAutoChannels.length > 0 ? chosenAutoChannels : null,
+        targetMembers: priority === "bubble" ? null : chosen.length > 0 ? chosen : null,
+        autoChannels: priority === "bubble" ? null : chosenAutoChannels.length > 0 ? chosenAutoChannels : null,
+        replyToMsgId: priority === "bubble" ? bubbleReply!.msgId : null,
         attachments: uploadAttachments.length > 0 ? uploadAttachments : undefined,
       });
       if (ok) {
@@ -13642,6 +13699,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     } finally {
       groupSending = false;
       if (!ok) {
+        if (priority === "bubble" && bubbleReply) groupBubbleReply[gid] = bubbleReply;
         if (!groupDrafts[gid] && raw) groupDrafts[gid] = raw;
         if ((groupAttachedFiles[gid] ?? []).length === 0 && files.length > 0) {
           groupAttachedFiles[gid] = files;
@@ -13946,7 +14004,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         composerMembers,
         activeWorkflowMode,
         activeRelayHops,
-        validAutoLabels
+        validAutoLabels,
+        groupBubbleReply[activeGid]?.senderName ?? null
       );
     };
 
