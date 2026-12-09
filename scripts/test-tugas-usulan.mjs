@@ -58,8 +58,8 @@ assert.equal(nazIsTaskCreator("Demiurge", "assistant"), false);
 assert.equal(nazIsTaskCreator("Yuri Alpha", "assistant"), false);
 
 // UI/model otomatis terpasang; tombol jadikan-tugas dan daftar Usulan hilang.
-for (const needle of ["nazMigrateLegacyProposalsToAutoTasks", "isCommander",
-  "Tugas tercatat otomatis dari pembagian Commander",
+for (const needle of ["nazMigrateLegacyProposalsToAutoTasks", "nazOfficialTaskCards",
+  "TUGAS hanya menampilkan catatan resmi Albedo",
   "header-app-nazarick-emas.svg", "header-app-dewan-nazarick-emas.svg",
   "header-tugas-nazarick-emas.svg", "header-arsip-nazarick-emas.svg",
   'aria-label="Balas"', "ICON_REPLY"]) {
@@ -103,45 +103,58 @@ assert.equal(explicit[3], "Tindak lanjut: Demiurge menerapkan model ini");
 assert(src.includes("nazArchiveDecisionPoints(e.text, e.source, e.createdAtMs)"));
 
 
-// Rangkuman TUGAS mirip ARSIP: poin berlabel, bukan chat mentah panjang.
-const summaryCode = slice("function nazTaskContentSummary", "// Model ARSIP Titus/Albedo")
-  .replace(/function nazTaskContentSummary\(it: NazTaskEntry\): string/g, "function nazTaskContentSummary(it)")
-  .replace(/function nazTaskSummaryPoints\(it: NazTaskEntry\): string\[\]/g, "function nazTaskSummaryPoints(it)")
-  .replace(/function nazTaskDeadline\(text: string\): string \| undefined/g, "function nazTaskDeadline(text)")
-  .replace(/function nazTaskDecisionSource\(text: string\): string \| undefined/g, "function nazTaskDecisionSource(text)")
+// TUGAS hanya catatan resmi Albedo: kalimat chat tidak diserok jadi kartu.
+const summaryCode = [slice("function nazStripMarkdown", "// Penugasan eksplisit"), slice("// TUGAS sumbernya catatan resmi Albedo", "// Model ARSIP Titus/Albedo")].join("\n")
+  .replace(/function nazStripMarkdown\(text: string\): string/g, "function nazStripMarkdown(text)")
+  .replace(/function nazTaskEvidence\(it: NazTaskEntry\): string \| undefined/g, "function nazTaskEvidence(it)")
+  .replace(/function nazTaskStatus\(it: NazTaskEntry\): NazTaskStatus/g, "function nazTaskStatus(it)")
+  .replace(/type NazOfficialTaskCard = \{[\s\S]*?\};/, "")
+  .replace(/function nazOfficialTaskCards\(it: NazTaskEntry\): NazOfficialTaskCard\[\]/g, "function nazOfficialTaskCards(it)")
+  .replace(/function nazOfficialTaskList\(entries: NazTaskEntry\[\]\): NazOfficialTaskCard\[\]/g, "function nazOfficialTaskList(entries)")
   .replace(/function nazIsRealTaskEntry\(it: NazTaskEntry\): boolean/g, "function nazIsRealTaskEntry(it)")
-  .replace(/\(line: string\)/g, "(line)")
-  .replace(/\(x: string, max: number\)/g, "(x, max)");
-const longAssignment = `Yuri Alpha: mengecek Gmail dan memperbarui isi laporannya ${"dengan rincian panjang ".repeat(30)}`;
-const { nazTaskSummaryPoints } = new Function(
-  "nazStrictTaskLines", "nazAssignmentLines", "nazTaskNamesIn", "NAZ_TASK_VERBS",
-  "nazTaskTitle", "nazTaskAssignees", "nazTaskStatus", "NAZ_TASK_STATUS_LABELS",
-  `${summaryCode}; return { nazTaskSummaryPoints };`
-)(
-  () => [], () => [longAssignment], () => ["Yuri Alpha"], "mengecek|memperbarui",
-  () => "Judul cadangan", () => ["Yuri Alpha"], () => "belum-mulai",
-  { "belum-mulai": "Belum mulai" });
-const summary = nazTaskSummaryPoints({ text: longAssignment });
-assert.equal(summary.length, 4);
-assert(summary[0].startsWith("Tugas: Mengecek Gmail dan memperbarui isi laporannya"));
-assert(!summary[0].includes("…"), "isi tugas utuh, tidak terpotong ellipsis");
-assert(summary[0].includes("dengan rincian panjang"), "isi tugas tidak boleh dipotong");
-assert.equal(summary[1], "Penanggung jawab: Yuri Alpha");
-assert.equal(summary[2], "Tenggat: Belum tercatat");
-assert.equal(summary[3], "Sumber keputusan: Belum tercatat");
-// Teks asli tugas otomatis disimpan utuh untuk audit/pencarian.
-assert(src.includes("nazAddTask(text, `${groupName} • ${senderName}`"));
-assert(src.includes("nazTaskSummaryPoints(it).map"));
-// Kartu TUGAS model ARSIP: meta emas di atas, Salin ikon kanan atas,
-// Status badge mencolok terlabel, bukan bullet yang tenggelam.
-for (const needle of ["naz-list-item naz-archive-item naz-task-item",
-  "naz-task-status-badge", "Status: ${escapeHtml(NAZ_TASK_STATUS_LABELS[status])}",
-  "data-naz-task-copy", "[data-naz-task-copy]"]) {
-  assert(src.includes(needle), `model kartu TUGAS/ARSIP tidak ditemukan: ${needle}`);
-}
-assert(!src.includes("naz-task-foot"), "meta bawah kartu TUGAS lama harus hilang");
-
-
+  .replace(/function nazTaskSummaryPoints\(it: NazTaskEntry, card\?: NazOfficialTaskCard\): string\[\]/g, "function nazTaskSummaryPoints(it, card)")
+  .replace(/const cards: NazOfficialTaskCard\[\] = \[\];/g, "const cards = [];")
+  .replace(/new Set<string>\(\)/g, "new Set()")
+  .replace(/const real = \(v\?: string\)/g, "const real = (v)")
+  .replace(/const statusOf = \(label\?: string\): NazTaskStatus/g, "const statusOf = (label)")
+  .replace(/const push = \(contentRaw\?: string, whoRaw\?: string, deadlineRaw\?: string,\n    sourceRaw\?: string, evidenceRaw\?: string, statusRaw\?: string\)/g,
+    "const push = (contentRaw, whoRaw, deadlineRaw, sourceRaw, evidenceRaw, statusRaw)")
+  .replace(/const field = \(block: string, label: string\)/g, "const field = (block, label)");
+const { nazOfficialTaskCards, nazOfficialTaskList, nazTaskSummaryPoints, nazTaskStatus } = new Function(
+  "nazTaskNamesIn", `${summaryCode}; return { nazOfficialTaskCards, nazOfficialTaskList, nazTaskSummaryPoints, nazTaskStatus };`
+)((text) => ["Albedo", "Demiurge", "Yuri Alpha", "CZ", "Sebas Tian"].filter((n) => text.includes(n.split(" ")[0])));
+// Kalimat chat Albedo (label Otomatis lama) bukan kartu resmi.
+assert.equal(nazOfficialTaskCards({ text: "> **Demiurge** periksa kartu TUGAS dan laporkan hasilnya.",
+  source: "Dewan Nazarick • Albedo", auto: true }).length, 0, "kalimat chat tidak boleh jadi kartu");
+// Catatan resmi berlabel: markdown dibersihkan, multi-penanggung jawab dipecah per orang.
+const official = { source: "Dewan Nazarick • Albedo", createdBy: "Albedo", text:
+  "> **Tugas:** Periksa **kartu TUGAS** di perangkat\n> **Penanggung jawab:** Demiurge, CZ, Sebas Tian\n> **Tenggat:** 10 Des 2026, 09.00 WIB\n> **Sumber keputusan:** Keputusan Salim-sama 10 Des 2026" };
+const cards = nazOfficialTaskCards(official);
+assert.deepEqual(cards.map((c) => c.assignee), ["Demiurge", "CZ", "Sebas Tian"],
+  "tiga penanggung jawab harus jadi kartu per orang");
+const summary = nazTaskSummaryPoints(official, cards[0]);
+assert.deepEqual(summary, ["Tugas: Periksa kartu TUGAS di perangkat",
+  "Penanggung jawab: Demiurge", "Tenggat: 10 Des 2026, 09.00 WIB",
+  "Sumber keputusan: Keputusan Salim-sama 10 Des 2026"]);
+assert(!summary.join(" ").includes("**") && !summary.join(" ").includes(">"),
+  "sisa markdown tidak boleh tampil");
+assert.equal(nazOfficialTaskList([official, official]).length, 3, "kartu resmi sama tidak dobel");
+// Tanpa tenggat / sumber keputusan nyata: bukan tugas resmi.
+assert.equal(nazOfficialTaskCards({ source: "Dewan Nazarick • Albedo", text:
+  "Tugas: Periksa kartu\nPenanggung jawab: Demiurge\nTenggat: Belum tercatat\nSumber keputusan: Keputusan Salim-sama" }).length, 0);
+assert.equal(nazOfficialTaskCards({ source: "Dewan Nazarick • Albedo", text:
+  "Tugas: Periksa kartu\nPenanggung jawab: Demiurge\nTenggat: besok" }).length, 0);
+// Bukan catatan Albedo: ditolak.
+assert.equal(nazOfficialTaskCards({ source: "Dewan Nazarick • Demiurge", text: official.text }).length, 0);
+// Selesai terverifikasi wajib bukti; tanpa bukti turun ke Menunggu bukti.
+assert.equal(nazTaskStatus({ text: "selesai", status: "selesai-terverifikasi" }), "menunggu-bukti");
+assert.equal(nazTaskStatus({ text: "selesai", status: "selesai-terverifikasi",
+  evidenceUrl: "https://example.com/bukti" }), "selesai-terverifikasi");
+assert.equal(nazTaskStatus({ text: "selesai", done: true }), "menunggu-bukti");
+// Label Otomatis hilang dari kartu; kartu lama disembunyikan, data tidak dihapus.
+assert(!src.includes("• Otomatis"), "label Otomatis harus hilang dari kartu");
+assert(src.includes("kartu otomatis lama disembunyikan dari daftar aktif (data tetap tersimpan)"));
+assert(src.includes("nazTaskSummaryPoints(it, card).map"));
 // Kurasi ARSIP: entri utuh tanpa ellipsis, pemutus/tindak lanjut tertulis diambil.
 const longDecision = "Keputusan: " + "model ARSIP dan TUGAS dirapikan menjadi entri utuh hasil kurasi ".repeat(6).trim()
   + ". Diputuskan oleh Salim-sama. Tindak lanjut: Demiurge menerapkan kurasi ini dan melaporkan hasilnya kepada Albedo.";
@@ -168,7 +181,7 @@ assert.equal(labeled[2], "Kapan: 10 Des 2026, 00.46 WIB");
 assert.equal(labeled[3], "Tindak lanjut: Demiurge merapikan ARSIP dan TUGAS");
 // Render menyaring entri lama potongan chat, data tidak dihapus.
 assert(src.includes("all.filter((e) => nazCurateArchivePoints(e.text, e.source, e.createdAtMs))"));
-assert(src.includes("nazTaskList().filter(nazIsRealTaskEntry)"));
+assert(src.includes("nazOfficialTaskList(entries)"));
 assert(!slice("function nazTaskContentSummary", "// Field hanya diambil").includes("…`"), "clip ellipsis ARSIP/TUGAS harus hilang");
 assert(!src.includes("slice(0, 240)"), "clip ellipsis TUGAS harus hilang");
 

@@ -8379,7 +8379,7 @@ function renderNazAlbedoBoard(state: ManagerSnapshot): string {
     const onlineCount = group.members.filter((key) => memberStatus(key).online).length;
     return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">${onlineCount}/${group.members.length} online</span></div>${rows}</div>`;
   };
-  const tasks = nazTaskList().filter((it) => nazIsRealTaskEntry(it) && nazTaskStatus(it) !== "selesai-terverifikasi");
+  const tasks = nazOfficialTaskList(nazTaskList()).filter((card) => card.status !== "selesai-terverifikasi");
   const archiveCount = nazArchiveList().filter((e) => nazCurateArchivePoints(e.text, e.source, e.createdAtMs)).length;
   return `
     <section class="naz-board" aria-label="Papan Status Albedo">
@@ -8392,7 +8392,7 @@ function renderNazAlbedoBoard(state: ManagerSnapshot): string {
       ${groupSection("Pleiades", "Pleiades")}
       <div class="naz-board-group">
         <div class="naz-board-group-head"><span>Tugas Dewan</span><span class="naz-board-count">${tasks.length} tugas</span></div>
-        ${tasks.length ? tasks.map((it) => `<div class="naz-board-row"><span class="naz-board-dot unknown"></span><span class="naz-board-task">${escapeHtml(nazTaskTitle(it))} <span class="naz-board-quota">(${escapeHtml(NAZ_TASK_STATUS_LABELS[nazTaskStatus(it)])}${nazTaskAssignees(it).length ? ` • ${escapeHtml(nazTaskAssignees(it).join(", "))}` : ""})</span></span></div>`).join("") : `<div class="naz-board-empty">Tidak ada tugas tercatat.</div>`}
+        ${tasks.length ? tasks.map((card) => `<div class="naz-board-row"><span class="naz-board-dot unknown"></span><span class="naz-board-task">${escapeHtml(card.content)} <span class="naz-board-quota">(${escapeHtml(NAZ_TASK_STATUS_LABELS[card.status])} • ${escapeHtml(card.assignee)})</span></span></div>`).join("") : `<div class="naz-board-empty">Belum ada catatan tugas resmi Albedo.</div>`}
       </div>
       <div class="naz-board-group naz-board-archive">
         <div class="naz-board-group-head"><span>Arsip Keputusan Titus</span><span class="naz-board-count">${archiveCount} keputusan</span></div>
@@ -8709,10 +8709,32 @@ type NazAuditEntry = { atMs: number; actor: string; action: string };
 type NazTaskEntry = { id: string; text: string; createdAtMs: number; source?: string; msgKey?: string; auto?: boolean; done?: boolean;
   title?: string; status?: NazTaskStatus; assignee?: string; deadline?: string; decisionSource?: string; evidenceUrl?: string;
   createdBy?: string; confirmedBy?: string; audit?: NazAuditEntry[] };
+function nazStripMarkdown(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/[^)]+)\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/\*\*/g, "")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s*>+\s?/gm, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function nazTaskEvidence(it: NazTaskEntry): string | undefined {
+  const labeled = it.text.match(/(?:^|\n)\s*(?:[-*•>]\s*)?\*{0,2}bukti\*{0,2}\s*[:\-]\s*([^\n]{3,200})/i)?.[1];
+  const value = nazStripMarkdown(it.evidenceUrl?.trim() || labeled || "");
+  if (value && !/^belum tercatat$/i.test(value)) return value;
+  return it.text.match(/https?:\/\/[^\s)]+/)?.[0]?.replace(/[.,;]+$/, "");
+}
 function nazTaskStatus(it: NazTaskEntry): NazTaskStatus {
   // Migrasi tugas lama: Selesai -> Selesai terverifikasi, Belum selesai ->
   // Belum mulai (belum ada bukti pekerjaan dimulai). Data lama tidak dihapus.
-  return it.status ?? (it.done ? "selesai-terverifikasi" : "belum-mulai");
+  const status = it.status ?? (it.done ? "selesai-terverifikasi" : "belum-mulai");
+  // Selesai terverifikasi wajib ada buktinya; tanpa bukti turunkan.
+  if (status === "selesai-terverifikasi" && !nazTaskEvidence(it)) return "menunggu-bukti";
+  return status;
 }
 // Penugasan eksplisit saja yang menjadi kartu TUGAS: harus ada penanggung
 // jawab bernama jelas DAN perintah/tugas jelas dalam baris yang sama (atau
@@ -8880,27 +8902,83 @@ function nazTaskDecisionSource(text: string): string | undefined {
     ?? text.match(/\b(keputusan (?:Salim-sama|Albedo|Dewan Nazarick|Dewan)(?:\s+[^\n.;]{3,80})?)/i);
   return m?.[1]?.trim().replace(/[.,;]+$/, "");
 }
-function nazIsRealTaskEntry(it: NazTaskEntry): boolean {
-  return Boolean(nazStrictTaskLines(it.text).length || nazAssignmentLines(it.text).length
-    || (it.confirmedBy && it.title?.trim()));
+// TUGAS sumbernya catatan resmi Albedo (media bebas, Albedo yang menyusun),
+// app hanya menampilkan. Kalimat chat tidak diserok menjadi isi tugas:
+// kartu resmi wajib berlabel Tugas + Penanggung jawab + Tenggat + Sumber
+// keputusan yang isinya nyata. Kartu otomatis lama tanpa catatan resmi
+// disembunyikan dari daftar aktif; datanya tidak dihapus.
+type NazOfficialTaskCard = { entry: NazTaskEntry; assignee: string; content: string;
+  deadline: string; decisionSource: string; evidence?: string; status: NazTaskStatus };
+function nazOfficialTaskCards(it: NazTaskEntry): NazOfficialTaskCard[] {
+  const official = /albedo/i.test(`${it.createdBy ?? ""} ${it.confirmedBy ?? ""} ${it.source ?? ""}`)
+    || Boolean(it.confirmedBy?.trim());
+  if (!official) return [];
+  const real = (v?: string) => {
+    const clean = nazStripMarkdown(v ?? "").replace(/[.;]+$/, "").trim();
+    return clean.length >= 3 && !/^belum tercatat$/i.test(clean) ? clean : undefined;
+  };
+  const statusOf = (label?: string): NazTaskStatus => {
+    const v = (label ?? "").toLowerCase();
+    if (/selesai terverifikasi/.test(v)) return nazTaskEvidence(it) ? "selesai-terverifikasi" : "menunggu-bukti";
+    if (/menunggu keputusan/.test(v)) return "menunggu-keputusan";
+    if (/menunggu bukti/.test(v)) return "menunggu-bukti";
+    if (/berjalan|sedang dikerjakan|dalam proses/.test(v)) return "berjalan";
+    if (/belum mulai/.test(v)) return "belum-mulai";
+    return nazTaskStatus(it);
+  };
+  const cards: NazOfficialTaskCard[] = [];
+  const push = (contentRaw?: string, whoRaw?: string, deadlineRaw?: string,
+    sourceRaw?: string, evidenceRaw?: string, statusRaw?: string) => {
+    const content = real(contentRaw);
+    const deadline = real(deadlineRaw);
+    const decisionSource = real(sourceRaw);
+    const assignees = [...new Set(nazTaskNamesIn(nazStripMarkdown(whoRaw ?? "")))];
+    if (!content || content.length < 4 || !deadline || !decisionSource || !assignees.length) return;
+    const evidence = real(evidenceRaw) ?? nazTaskEvidence(it);
+    // Multi-penanggung jawab dipecah jadi satu kartu per orang.
+    for (const assignee of assignees) {
+      cards.push({ entry: it, assignee,
+        content: content.charAt(0).toUpperCase() + content.slice(1),
+        deadline, decisionSource, evidence, status: statusOf(statusRaw) });
+    }
+  };
+  // Catatan berlabel di teks (mis. file .md Albedo yang ditempel/dikirim).
+  const field = (block: string, label: string) => block.match(
+    new RegExp(`(?:^|\\n)\\s*(?:[-*•>]\\s*)?\\*{0,2}${label}\\*{0,2}\\s*[:\\-]\\s*\\*{0,2}\\s*([^\\n]+)`, "i"))?.[1];
+  const blocks = it.text.split(/(?=^\s*(?:[-*•>]\s*)?\*{0,2}tugas\*{0,2}\s*[:\-])/im)
+    .filter((b) => field(b, "tugas"));
+  for (const block of blocks) {
+    push(field(block, "tugas"), field(block, "penanggung jawab"), field(block, "tenggat"),
+      field(block, "sumber keputusan"), field(block, "bukti"), field(block, "status"));
+  }
+  // Catatan resmi yang field-nya sudah tersimpan terstruktur.
+  if (!cards.length && it.confirmedBy?.trim()) {
+    push(it.title, it.assignee, it.deadline, it.decisionSource, it.evidenceUrl);
+  }
+  return cards;
 }
-function nazTaskSummaryPoints(it: NazTaskEntry): string[] {
-  const assignees = nazTaskAssignees(it);
-  const deadline = it.deadline?.trim()
-    || nazStrictTaskLines(it.text)[0]?.deadline
-    || nazTaskDeadline(it.text)
-    || "Belum tercatat";
-  const source = it.decisionSource?.trim() || nazTaskDecisionSource(it.text) || "Belum tercatat";
-  const evidence = it.evidenceUrl?.trim()
-    || it.text.match(/https?:\/\/[^\s)]+/)?.[0]?.replace(/[.,;]+$/, "");
-  // Status tidak lagi bullet di sini: tampil sebagai badge mencolok di kartu
-  // (model ARSIP, perintah Salim-sama 2026-12-10) agar tidak tenggelam.
+function nazOfficialTaskList(entries: NazTaskEntry[]): NazOfficialTaskCard[] {
+  const seen = new Set<string>();
+  return entries.flatMap(nazOfficialTaskCards).filter((card) => {
+    const key = [card.assignee, card.content, card.deadline, card.decisionSource]
+      .join("|").toLowerCase().replace(/[^a-z0-9|]+/g, " ");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function nazIsRealTaskEntry(it: NazTaskEntry): boolean {
+  return nazOfficialTaskCards(it).length > 0;
+}
+function nazTaskSummaryPoints(it: NazTaskEntry, card?: NazOfficialTaskCard): string[] {
+  const official = card ?? nazOfficialTaskCards(it)[0];
+  if (!official) return [];
   return [
-    `Tugas: ${nazTaskContentSummary(it)}`,
-    `Penanggung jawab: ${assignees.length ? assignees.join(", ") : "Belum tercatat"}`,
-    `Tenggat: ${deadline}`,
-    `Sumber keputusan: ${source}`,
-    ...(evidence ? [`Bukti: ${evidence}`] : []),
+    `Tugas: ${official.content}`,
+    `Penanggung jawab: ${official.assignee}`,
+    `Tenggat: ${official.deadline}`,
+    `Sumber keputusan: ${official.decisionSource}`,
+    ...(official.evidence ? [`Bukti: ${official.evidence}`] : []),
   ];
 }
 // Model ARSIP Titus/Albedo (disetujui Salim-sama 2026-12-09 21:51 WIB):
@@ -8979,7 +9057,7 @@ function nazExtractTaskFields(text: string): Partial<NazTaskEntry> {
   if (url) fields.evidenceUrl = url[0].replace(/[.,;]+$/, "");
   if (/menunggu keputusan salim/.test(lower)) fields.status = "menunggu-keputusan";
   else if (/menunggu bukti/.test(lower)) fields.status = "menunggu-bukti";
-  else if (/selesai terverifikasi/.test(lower)) fields.status = "selesai-terverifikasi";
+  else if (/selesai terverifikasi/.test(lower)) fields.status = fields.evidenceUrl ? "selesai-terverifikasi" : "menunggu-bukti";
   else if (/sedang berjalan|dalam proses|\bberjalan\b/.test(lower)) fields.status = "berjalan";
   return fields;
 }
@@ -9036,42 +9114,9 @@ function nazAddTask(text: string, source?: string, createdAtMs?: number, msgKey?
   if (msgKey) nazMarkTaskSeen(msgKey);
   return true;
 }
-// Data daftar Usulan lama (model 21:47 WIB) tidak dihapus: yang merupakan
-// penugasan jelas Albedo/format tegas dimigrasi menjadi tugas otomatis;
-// sisanya tetap tersimpan di perangkat tetapi tidak ditampilkan lagi.
-type NazLegacyProposalEntry = { id: string; text: string; createdAtMs: number; source?: string;
-  msgKey?: string; status?: string; assignee?: string; deadline?: string };
-function nazLegacyProposalList(): NazLegacyProposalEntry[] {
-  try {
-    const v = JSON.parse(localStorage.getItem("nazarick_proposals") ?? "[]");
-    if (!Array.isArray(v)) return [];
-    return v.filter((x) => x && typeof x === "object" && typeof x.text === "string" && x.text.trim())
-      .map((x, i) => ({ id: typeof x.id === "string" && x.id ? x.id : `usulan-${i}`, text: x.text,
-        createdAtMs: typeof x.createdAtMs === "number" ? x.createdAtMs : 0,
-        source: typeof x.source === "string" && x.source ? x.source : undefined,
-        msgKey: typeof x.msgKey === "string" && x.msgKey ? x.msgKey : undefined,
-        status: typeof x.status === "string" ? x.status : undefined,
-        assignee: typeof x.assignee === "string" && x.assignee ? x.assignee : undefined,
-        deadline: typeof x.deadline === "string" && x.deadline ? x.deadline : undefined }));
-  } catch { return []; }
-}
 function nazMigrateLegacyProposalsToAutoTasks(): void {
-  for (const proposal of nazLegacyProposalList()) {
-    if (proposal.status === "ditolak") continue;
-    const fromAlbedo = /albedo/i.test(proposal.source ?? "");
-    const strict = nazStrictTaskLines(proposal.text);
-    const assignments = nazAssignmentLines(proposal.text);
-    if (!fromAlbedo && !strict.length) continue;
-    if (!strict.length && !assignments.length) continue;
-    const fields = nazExtractTaskFields(proposal.text);
-    nazAddTask(proposal.text, proposal.source, proposal.createdAtMs,
-      `otomatis-usulan-lama:${proposal.id}`, true, {
-        ...fields, assignee: strict[0]?.assignee ?? proposal.assignee ?? fields.assignee,
-        deadline: strict[0]?.deadline ?? proposal.deadline ?? fields.deadline,
-        title: strict[0]?.content, createdBy: proposal.source?.split("•").pop()?.trim(),
-        audit: [{ atMs: Date.now(), actor: "Sistem", action: "Dimigrasi dari data Usulan lama menjadi tugas otomatis" }],
-      });
-  }
+  // Data Usulan/kartu otomatis lama tidak dihapus, tetapi tidak lagi
+  // dimigrasi menjadi tugas: TUGAS hanya menampilkan catatan resmi Albedo.
 }
 // Pembaruan status: Salim-sama/Albedo boleh mengubah/menutup tugas; anggota
 // lain hanya memperbarui status tugasnya sendiri dan tidak bisa menutup
@@ -9084,7 +9129,7 @@ function nazTryAutoCompleteTask(msg: GroupChatMessage, senderName: string): bool
   const isCreator = nazIsTaskCreator(senderName, msg.role);
   let targetStatus: NazTaskStatus | null = null;
   if (/(tugas|penugasan)[^.\n]{0,60}(selesai|tuntas|berhasil diselesaikan)|(?:selesai|tuntas)[^.\n]{0,60}(tugas|penugasan)/.test(lower))
-    targetStatus = isCreator ? "selesai-terverifikasi" : "menunggu-bukti";
+    targetStatus = isCreator && nazExtractTaskFields(msg.content).evidenceUrl ? "selesai-terverifikasi" : "menunggu-bukti";
   else if (/menunggu keputusan salim/.test(lower)) targetStatus = "menunggu-keputusan";
   else if (/menunggu bukti/.test(lower)) targetStatus = "menunggu-bukti";
   else if (/(tugas|penugasan)[^.\n]{0,60}(berjalan|dalam proses|dimulai)|(?:berjalan|dalam proses)[^.\n]{0,60}(tugas|penugasan)/.test(lower)) targetStatus = "berjalan";
@@ -9115,7 +9160,6 @@ function nazTryAutoCompleteTask(msg: GroupChatMessage, senderName: string): bool
   return true;
 }
 function nazAutoTaskGroupMessages(groupId: string, groupName: string, messages: GroupChatMessage[], resolveName: (m: GroupChatMessage) => string): void {
-  nazMigrateLegacyProposalsToAutoTasks();
   const seen = new Set(nazTaskSeenKeys());
   for (const msg of messages) {
     const msgKey = `${groupId}:${msg.id}`;
@@ -9124,32 +9168,17 @@ function nazAutoTaskGroupMessages(groupId: string, groupName: string, messages: 
     const senderName = msg.role === "user" ? "Salim-sama" : resolveName(msg);
     const text = msg.content.trim();
     if (!text || /^(tes|test|lewat)\b/i.test(text)) { nazMarkTaskSeen(msgKey); continue; }
-    const strict = nazStrictTaskLines(text);
-    if (strict.length && nazIsTaskCreator(senderName, msg.role)) {
-      strict.slice(0, 6).forEach((task, i) => {
-        nazAddTask(task.line, `${groupName} • ${senderName}`, msg.createdAtMs, `${msgKey}:${i}`, true, {
-          assignee: task.assignee, deadline: task.deadline, title: task.content,
-          createdBy: senderName, confirmedBy: senderName,
-        });
-      });
-      nazMarkTaskSeen(msgKey);
-      continue;
-    }
     if (nazTryAutoCompleteTask(msg, senderName)) { nazMarkTaskSeen(msgKey); continue; }
-    // Tugas otomatis versi sebelumnya: pembagian Commander, atau penugasan
-    // jelas dari Albedo. Penjelasan/usulan/laporan biasa tidak menjadi kartu
-    // karena nazAssignmentLines menuntut nama + perintah yang jelas.
-    const stage = msg.stageLabel ?? "";
-    const isCommander = stage.includes("指挥派单") || stage.includes("指挥汇总");
+    // App hanya menampilkan catatan resmi Albedo: pesan berlabel lengkap
+    // (Tugas/Penanggung jawab/Tenggat/Sumber keputusan) disimpan sebagai
+    // catatan; kalimat chat biasa tidak diserok menjadi isi tugas.
     const isAlbedo = senderName.toLowerCase().includes("albedo");
-    if ((isCommander || isAlbedo) && text.length >= 40) {
-      const assignments = nazAssignmentLines(text).slice(0, 6);
-      const taskText = assignments.join(" • ");
-      if (taskText) {
-        // Teks asli pesan disimpan utuh untuk audit/pencarian; kartu TUGAS
-        // hanya menampilkan rangkumannya (nazTaskSummaryPoints).
-        nazAddTask(text, `${groupName} • ${senderName}`, msg.createdAtMs, msgKey, true,
-          { ...nazExtractTaskFields(text), createdBy: senderName });
+    if (isAlbedo) {
+      const probe: NazTaskEntry = { id: "probe", text, createdAtMs: msg.createdAtMs,
+        source: `${groupName} • ${senderName}`, createdBy: senderName };
+      if (nazOfficialTaskCards(probe).length) {
+        nazAddTask(text, `${groupName} • ${senderName}`, msg.createdAtMs, msgKey, false,
+          { ...nazExtractTaskFields(text), createdBy: senderName, confirmedBy: senderName });
       }
     }
     nazMarkTaskSeen(msgKey);
@@ -9331,15 +9360,16 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
         ${nazArchiveQuery ? `<button class="naz-add-btn naz-clear-btn" id="naz-archive-search-clear" type="button">Bersihkan</button>` : ""}
       </div>
       ${q ? `<div class="naz-archive-count">Hasil: ${items.length} dari ${all.length} keputusan</div>` : ""}
-      ${items.length ? items.map((e) => `<div class="naz-list-item naz-archive-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(e.createdAtMs))}${e.source ? ` • ${escapeHtml(e.source)}` : ""}${e.auto ? " • Otomatis" : ""}</div><ul class="naz-task-points naz-archive-points">${nazArchiveDecisionPoints(e.text, e.source, e.createdAtMs).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul></div><div class="naz-archive-actions"><button class="naz-archive-btn naz-archive-copy-btn" data-naz-archive-copy="${escapeHtml(e.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div></div>`).join("") : `<div class="naz-empty">${q ? "Tidak ada keputusan yang cocok." : "Belum ada keputusan terarsip."}</div>`}
+      ${items.length ? items.map((e) => `<div class="naz-list-item naz-archive-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(e.createdAtMs))}${e.source ? ` • ${escapeHtml(e.source)}` : ""}</div><ul class="naz-task-points naz-archive-points">${nazArchiveDecisionPoints(e.text, e.source, e.createdAtMs).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul></div><div class="naz-archive-actions"><button class="naz-archive-btn naz-archive-copy-btn" data-naz-archive-copy="${escapeHtml(e.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div></div>`).join("") : `<div class="naz-empty">${q ? "Tidak ada keputusan yang cocok." : "Belum ada keputusan terarsip."}</div>`}
     </div></div>`;
   }
-  nazMigrateLegacyProposalsToAutoTasks();
-  const all = nazTaskList().filter(nazIsRealTaskEntry);
-  const items = all.filter((it) =>
-    (nazTaskStatusFilter === "semua" || nazTaskStatus(it) === nazTaskStatusFilter)
-    && (nazTaskMemberFilter === "semua" || nazTaskAssignees(it).includes(nazTaskMemberFilter))
-    && (nazTaskMaidFilter === "semua" || nazTaskAssignees(it).includes(nazTaskMaidFilter)));
+  const entries = nazTaskList();
+  const all = nazOfficialTaskList(entries);
+  const hiddenOld = entries.filter((it) => !nazIsRealTaskEntry(it)).length;
+  const items = all.filter((card) =>
+    (nazTaskStatusFilter === "semua" || card.status === nazTaskStatusFilter)
+    && (nazTaskMemberFilter === "semua" || card.assignee === nazTaskMemberFilter)
+    && (nazTaskMaidFilter === "semua" || card.assignee === nazTaskMaidFilter));
   const chip = (group: string, value: string, label: string, active: boolean) =>
     `<button class="naz-filter-chip${active ? " active" : ""}" data-naz-task-filter="${group}:${escapeHtml(value)}" type="button">${escapeHtml(label)}</button>`;
   return `
@@ -9356,12 +9386,14 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       <div class="naz-filter-row">${chip("member", "semua", "Semua anggota", nazTaskMemberFilter === "semua")}${NAZ_TASK_MEMBERS.map((name) => chip("member", name, name, nazTaskMemberFilter === name)).join("")}</div>
       <div class="naz-filter-label">Maid</div>
       <div class="naz-filter-row">${chip("maid", "semua", "Semua maid", nazTaskMaidFilter === "semua")}${NAZ_TASK_MAIDS.map((name) => chip("maid", name, name, nazTaskMaidFilter === name)).join("")}</div>
-      <div class="naz-filter-note">Tugas tercatat otomatis dari pembagian Commander dan penugasan jelas Albedo. Salim-sama cukup mengecek.</div>
+      <div class="naz-filter-note">TUGAS hanya menampilkan catatan resmi Albedo. Salim-sama cukup mengecek.</div>
       </div>` : ""}
-      ${items.length ? items.map((it) => {
-        const status = nazTaskStatus(it);
-        return `<div class="naz-list-item naz-archive-item naz-task-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(it.source)}` : ""}${it.auto ? " • Otomatis" : ""}</div><div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge st-${status}">Status: ${escapeHtml(NAZ_TASK_STATUS_LABELS[status])}</span></div><ul class="naz-task-points naz-archive-points">${nazTaskSummaryPoints(it).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul></div><div class="naz-archive-actions"><button class="naz-archive-btn naz-archive-copy-btn" data-naz-task-copy="${escapeHtml(it.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div></div>`;
-      }).join("") : `<div class="naz-empty">${all.length ? "Tidak ada tugas yang cocok dengan filter." : "Belum ada tugas tercatat."}</div>`}
+      <div class="naz-filter-note">Hanya catatan tugas resmi Albedo yang tampil.${hiddenOld ? ` ${hiddenOld} kartu otomatis lama disembunyikan dari daftar aktif (data tetap tersimpan).` : ""}</div>
+      ${items.length ? items.map((card) => {
+        const it = card.entry;
+        const status = card.status;
+        return `<div class="naz-list-item naz-archive-item naz-task-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(nazStripMarkdown(it.source))}` : ""}</div><div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge st-${status}">Status: ${escapeHtml(NAZ_TASK_STATUS_LABELS[status])}</span></div><ul class="naz-task-points naz-archive-points">${nazTaskSummaryPoints(it, card).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul></div><div class="naz-archive-actions"><button class="naz-archive-btn naz-archive-copy-btn" data-naz-task-copy="${escapeHtml(`${it.id}|${card.assignee}`)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div></div>`;
+      }).join("") : `<div class="naz-empty">${all.length ? "Tidak ada tugas yang cocok dengan filter." : "Belum ada catatan tugas resmi Albedo."}</div>`}
     </div></div>`;
 }
 function renderMobileMeTab(state: ManagerSnapshot): string {
@@ -12317,11 +12349,14 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
   document.querySelectorAll<HTMLButtonElement>("[data-naz-task-copy]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const entry = nazTaskList().find((e) => e.id === btn.dataset.nazTaskCopy);
+      const [entryId, assignee] = (btn.dataset.nazTaskCopy ?? "").split("|");
+      const entry = nazTaskList().find((e) => e.id === entryId);
       if (!entry) return;
-      const meta = `${nazFormatArchiveDate(entry.createdAtMs)}${entry.source ? ` • ${entry.source}` : ""}${entry.auto ? " • Otomatis" : ""}`;
-      const text = [meta, ...nazTaskSummaryPoints(entry),
-        `Status: ${NAZ_TASK_STATUS_LABELS[nazTaskStatus(entry)]}`].join("\n");
+      const card = nazOfficialTaskCards(entry).find((c) => c.assignee === assignee);
+      if (!card) return;
+      const meta = `${nazFormatArchiveDate(entry.createdAtMs)}${entry.source ? ` • ${nazStripMarkdown(entry.source)}` : ""}`;
+      const text = [meta, ...nazTaskSummaryPoints(entry, card),
+        `Status: ${NAZ_TASK_STATUS_LABELS[card.status]}`].join("\n");
       void copyTextWithFlash(text, btn, "Tersalin");
     });
   });
