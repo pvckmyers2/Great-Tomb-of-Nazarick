@@ -11765,3 +11765,12 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-home-title{font-size:17px!important;letter-spacing:.14em!important;white-space:nowrap}
 .wx-rail-brand{background:#0B0B0E}
 .wx-rail-brand-img{object-fit:contain;padding:3px;box-sizing:border-box}
+
+/* Varian emas Pandora: header horizontal, splash besar, GREAT TOMB */
+.naz-header-emas{height:42px;width:auto;max-width:46vw;object-fit:contain;display:block;flex:none}
+.naz-header-emas-main{height:48px;max-width:62vw}
+.naz-head-sub-only{align-self:flex-end;padding-bottom:6px}
+.naz-page-header .naz-head-text{min-width:0}
+.naz-page-header .naz-page-title{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.naz-page-header .naz-page-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.naz-great-tomb-emas{width:min(240px,58vw);height:auto;object-fit:contain;display:block;flex:none}

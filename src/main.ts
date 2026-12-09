@@ -8325,8 +8325,8 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header naz-home-header">
-      <div class="naz-seal naz-seal-sm" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
-      <div class="naz-head-text"><div class="mobile-im-title naz-home-title">DEWAN NAZARICK</div><div class="naz-page-sub">Meja Dewan</div></div>
+      <img class="naz-header-emas naz-header-emas-main" src="/logos/dewan-nazarick-header-emas.svg" alt="Dewan Nazarick" />
+      <div class="naz-head-text naz-head-sub-only"><div class="naz-page-sub">Meja Dewan</div></div>
       <div class="mobile-im-header-actions">
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
       </div>
@@ -9263,7 +9263,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       : all;
     return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
-      <div class="naz-seal" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
+      <img class="naz-header-emas" src="/logos/dewan-nazarick-header-emas.svg" alt="Dewan Nazarick" />
       <div class="naz-head-text"><div class="mobile-im-title naz-page-title">ARSIP KEPUTUSAN TITUS</div><div class="naz-page-sub">Ashurbanipal • Keputusan Dewan di perangkat ini</div></div>
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
@@ -9297,7 +9297,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
     `<div class="naz-task-field"><span class="naz-task-field-label">${label}</span><span class="naz-task-field-value">${value}</span></div>`;
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
-      <div class="naz-seal" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
+      <img class="naz-header-emas" src="/logos/dewan-nazarick-header-emas.svg" alt="Dewan Nazarick" />
       <div class="naz-head-text"><div class="mobile-im-title naz-page-title">TUGAS</div><div class="naz-page-sub">Koordinator: Albedo • Salim-sama cukup mengecek</div></div>
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
@@ -9349,9 +9349,8 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
     <div class="mobile-im-scroll">
       <div class="me-scroll-content">
         <div class="me-profile-card">
-          ${renderAppLogoSvg("me-profile-logo")}
+          <img class="naz-great-tomb-emas" src="/logos/nazarick-great-tomb-emas.svg" alt="Nazarick — Great Tomb of Nazarick" />
           <div class="me-profile-meta">
-            <div class="me-profile-name">${tHtml("Nazarick")}</div>
             <div class="me-profile-sub">${tHtml("{0} 个账号 · {1} 个群聊 · {2} 个 API/CLI", state.accounts.length, state.groupChats.length, extCount)}</div>
           </div>
         </div>
