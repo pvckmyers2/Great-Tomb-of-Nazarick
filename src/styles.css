@@ -11463,3 +11463,39 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg.member-albedo .group-bubble *{color:#1C1910!important}
 .group-msg.member-demiurge .group-bubble{background:linear-gradient(180deg,#2A1A3A,#171126)!important;color:#EDE8FF!important}
 .group-msg.member-demiurge .group-bubble *{color:#EDE8FF!important}
+
+/* === Mockup Dewan Nazarick (2026-12-09) === */
+:root{--naz-black:#0B0B0E;--naz-gold:#C9A227;--naz-gold2:#D4AF37;--naz-ivory:#F5F1E6;--naz-purple:#2A1A3A}
+.wx-mobile .mobile-bottom-nav{background:#12101c!important;border-top:1px solid rgba(201,162,39,.45)!important}
+.wx-mobile .mobile-nav-item{color:#b8b0a0!important;font-family:Cinzel,serif;letter-spacing:.08em}
+.wx-mobile .mobile-nav-item.active{color:var(--naz-gold2)!important;background:rgba(42,26,58,.65)!important;border-radius:14px}
+.wx-mobile .mobile-nav-label{font-size:11px!important}
+.wx-filter-pill.active,.wx-chat-filter .active{background:var(--naz-gold)!important;color:#1c1910!important;border-color:var(--naz-gold)!important}
+.wx-brand-tag.group{background:rgba(201,162,39,.18)!important;color:var(--naz-gold2)!important}
+.me-cell-icon{color:var(--naz-gold2)!important}
+#open-custom-provider-btn,#manage-external-agents-btn,#proxy-pool-btn,#community-btn,#sponsor-btn{display:none!important}
+.naz-seal{width:44px;height:44px;flex:0 0 44px;border:1.5px solid var(--naz-gold);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--naz-gold2);font-size:20px;background:rgba(42,26,58,.5)}
+.naz-group-head-text{min-width:0}
+.naz-group-sub{color:#b8b0a0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wx-mob-group-header{background:#17142a!important;border-bottom:1px solid rgba(201,162,39,.4)!important}
+.group-chat-title{font-family:Cinzel,serif!important;letter-spacing:.06em;color:var(--naz-ivory)!important}
+.group-msg.member-albedo .group-bubble{background:linear-gradient(180deg,#FFFBEB,#F5F1E6)!important;color:#1C1910!important;border:1px solid rgba(201,162,39,.6)!important;border-radius:18px!important}
+.group-msg.member-albedo .group-bubble *{color:#1C1910!important}
+.group-msg.member-demiurge .group-bubble{background:linear-gradient(180deg,#2A1A3A,#171126)!important;color:#EDE8FF!important;border:1px solid rgba(150,120,220,.45)!important;border-radius:18px!important}
+.group-msg.member-demiurge .group-bubble *{color:#EDE8FF!important}
+.group-msg-name{font-family:Cinzel,serif!important;letter-spacing:.08em;font-size:11px!important;color:var(--naz-gold2)!important}
+.group-msg-time{margin-left:auto;color:#9a927f;font-size:11px}
+.group-msg-head{display:flex;align-items:center;gap:8px}
+.group-send-btn{background:radial-gradient(circle at 35% 35%,#E6C87E,#C9A227)!important;color:#1c1910!important;border:none!important;border-radius:999px!important;font-weight:700}
+.group-composer textarea,.group-composer input{background:#17142a!important;color:var(--naz-ivory)!important;border:1px solid rgba(201,162,39,.35)!important;border-radius:999px!important}
+.naz-page-header{display:flex;align-items:center;gap:12px;background:#17142a!important;border-bottom:1px solid rgba(201,162,39,.4)}
+.naz-page-title{font-family:Cinzel,serif;letter-spacing:.08em;color:var(--naz-ivory)}
+.naz-page-sub{color:#b8b0a0;font-size:12px}
+.naz-settings-btn{margin-left:auto;background:none;border:none;color:var(--naz-gold2);font-size:22px}
+.naz-list-wrap{padding:16px}
+.naz-add-row{display:flex;gap:8px;margin-bottom:14px}
+.naz-add-input{flex:1;background:#17142a;color:var(--naz-ivory);border:1px solid rgba(201,162,39,.4);border-radius:999px;padding:10px 14px}
+.naz-add-btn{background:var(--naz-gold);color:#1c1910;border:none;border-radius:999px;padding:10px 16px;font-weight:700}
+.naz-list-item{display:flex;justify-content:space-between;gap:10px;background:rgba(42,26,58,.55);border:1px solid rgba(201,162,39,.35);color:var(--naz-ivory);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.naz-list-item button{background:none;border:none;color:var(--naz-gold2)}
+.naz-empty{color:#9a927f;text-align:center;padding:28px 0}

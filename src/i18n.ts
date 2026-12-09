@@ -466,6 +466,15 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
 ];
 
 export function tBackend(source: string): string {
+  if (language === "id" && source) {
+    const idQuota = source
+      .replace(/Free plan/g, "Paket gratis")
+      .replace(/Weekly limit resets on/g, "Batas mingguan reset")
+      .replace(/\bUsed\b/g, "Terpakai")
+      .replace(/tokens left/g, "token tersisa")
+      .replace(/\bExtra\b/g, "Ekstra");
+    if (idQuota !== source) return idQuota;
+  }
   if (language === "zh-CN" || !source || !CJK_RE.test(source)) {
     return source;
   }

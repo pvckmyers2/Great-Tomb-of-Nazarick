@@ -1524,7 +1524,7 @@ let optimisticSwitching: AccountKey | null = null;
 let busy = false;
 let viewMode: "provider" | "groups" = "provider";
 let mobileGroupListOpen = false;
-type MobileTab = "messages" | "contacts" | "me";
+type MobileTab = "messages" | "contacts" | "tasks" | "archive" | "me";
 let mobileTab: MobileTab = "messages";
 let mobileQuickMenuOpen = false;
 let mobileContactQuery = "";
@@ -8339,12 +8339,36 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
       <div class="qq-group-list">
         ${groupsHtml}
         ${providerSectionsHtml}
-        ${extSectionHtml}
+        ${extSectionHtml ? "" : ""}
       </div>
     </div>
   `;
 }
 
+
+function nazLocalList(key: string): string[] {
+  try { const v = JSON.parse(localStorage.getItem(key) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
+}
+function renderMobileNazListTab(kind: "tasks" | "archive"): string {
+  const isTasks = kind === "tasks";
+  const items = nazLocalList(isTasks ? "nazarick_tasks" : "nazarick_archive");
+  const title = isTasks ? "TUGAS" : "ARSIP";
+  const sub = isTasks ? "Tugas Dewan yang Anda catat di perangkat ini" : "Keputusan Dewan yang Anda arsipkan di perangkat ini";
+  const empty = isTasks ? "Belum ada tugas tercatat." : "Belum ada keputusan terarsip.";
+  return `
+    <div class="mobile-im-header wx-mob-header naz-page-header">
+      <div class="naz-seal" aria-hidden="true">★</div>
+      <div><div class="mobile-im-title naz-page-title">${title}</div><div class="naz-page-sub">${sub}</div></div>
+      <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
+    </div>
+    <div class="mobile-im-scroll"><div class="naz-list-wrap">
+      <div class="naz-add-row">
+        <input id="naz-${kind}-input" class="naz-add-input" type="text" placeholder="${isTasks ? "Tulis tugas baru…" : "Tulis keputusan untuk diarsipkan…"}" />
+        <button class="naz-add-btn" data-naz-add="${kind}" type="button">Tambah</button>
+      </div>
+      ${items.length ? items.map((it, i) => `<div class="naz-list-item"><span>${escapeHtml(it)}</span><button data-naz-del="${kind}:${i}" type="button" aria-label="Hapus">✕</button></div>`).join("") : `<div class="naz-empty">${empty}</div>`}
+    </div></div>`;
+}
 function renderMobileMeTab(state: ManagerSnapshot): string {
   const hasUpdate = Boolean(updateState.result?.hasUpdate);
   const supportsPool = supportsAccountProxy(state.platform);
@@ -10525,7 +10549,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 </button>
                 <div class="group-msg-col">
                   <div class="group-msg-head">
-                    <span class="group-msg-name">${escapeHtml(senderDisplayName)}</span>
+                    <span class="group-msg-name">${escapeHtml(senderDisplayName.toUpperCase())}${senderDisplayName === "Albedo" ? " • OVERSEER" : senderDisplayName === "Demiurge" ? " • LANTAI 7" : ""}</span><span class="group-msg-time">${escapeHtml(formatShortTime(msg.createdAtMs))}</span>
                     ${meta ? `<span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>` : ""}
                     ${msg.autoRoutedChannel ? `<span class="group-auto-pill" title="${tHtml("由渠道按剩余额度自动选号")}">${tHtml("自动选号")}</span>` : ""}
                     ${stagePill}
@@ -10655,8 +10679,9 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
       <div class="wx-mob-group-top-row">
         <div class="wx-mob-group-left">
           <button id="mobile-group-back-btn" class="ghost-icon-btn mobile-chat-back-btn" type="button" title="${tHtml("返回消息列表")}">←</button>
-          <h2 class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name)}</h2>
-          <span class="wx-group-count-txt">(${activeGroup.members.length})</span>
+          <div class="naz-seal" aria-hidden="true">★</div>
+          <div class="naz-group-head-text"><h2 class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name.toUpperCase())}</h2>
+          <div class="naz-group-sub">● Meja Dewan • ${escapeHtml(activeGroup.members.map((m) => resolveMemberMeta(state, m).alias).join(", "))} online</div></div>
         </div>
         <div class="wx-mob-group-right">
           <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
@@ -11015,22 +11040,28 @@ function render(): void {
           ? renderMobileMessagesTab(snapshot)
           : mobileTab === "me"
             ? renderMobileMeTab(snapshot)
-            : renderMobileContactsTab(snapshot);
+            : mobileTab === "tasks"
+              ? renderMobileNazListTab("tasks")
+              : mobileTab === "archive"
+                ? renderMobileNazListTab("archive")
+                : renderMobileContactsTab(snapshot);
       root.innerHTML = `
         <div class="mobile-shell mobile-im-shell wx-mobile">
           <div class="mobile-im-body">${mobileBodyHtml}</div>
           <nav class="mobile-bottom-nav" aria-label="${tHtml("主导航")}">
             <button class="mobile-nav-item ${mobileTab === "messages" ? "active" : ""}" data-mobile-tab="messages" type="button">
               <span class="mobile-nav-icon">${ICON_CHAT_BUBBLE}${unreadTotal > 0 ? renderUnreadBadgeHtml(unreadTotal, "wx-unread-badge mobile-nav-badge") : anyGroupNeedsAuth ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}</span>
-              <span class="mobile-nav-label">${tHtml("消息")}</span>
+              <span class="mobile-nav-label">RUANG</span>
             </button>
             <button class="mobile-nav-item ${mobileTab === "contacts" ? "active" : ""}" data-mobile-tab="contacts" type="button">
               <span class="mobile-nav-icon">${ICON_CONTACTS}</span>
-              <span class="mobile-nav-label">${tHtml("联系人")}</span>
+              <span class="mobile-nav-label">ANGGOTA</span>
             </button>
-            <button class="mobile-nav-item ${mobileTab === "me" ? "active" : ""}" data-mobile-tab="me" type="button">
-              <span class="mobile-nav-icon">${ICON_ME}${hasAppUpdate ? `<span class="update-dot" aria-hidden="true"></span>` : ""}</span>
-              <span class="mobile-nav-label">${tHtml("我")}</span>
+            <button class="mobile-nav-item ${mobileTab === "tasks" ? "active" : ""}" data-mobile-tab="tasks" type="button">
+              <span class="mobile-nav-icon">◆</span><span class="mobile-nav-label">TUGAS</span>
+            </button>
+            <button class="mobile-nav-item ${mobileTab === "archive" ? "active" : ""}" data-mobile-tab="archive" type="button">
+              <span class="mobile-nav-icon">▤${hasAppUpdate ? `<span class="update-dot" aria-hidden="true"></span>` : ""}</span><span class="mobile-nav-label">ARSIP</span>
             </button>
           </nav>
           ${renderDesktopNoticeToast(snapshot)}
@@ -11237,6 +11268,27 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       mobileQuickMenuOpen = false;
       mobileGroupToolsOpen = false;
       mobileGroupListOpen = true;
+      render();
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-naz-add]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.nazAdd as "tasks" | "archive";
+      const input = document.querySelector<HTMLInputElement>(`#naz-${kind}-input`);
+      const val = input?.value.trim(); if (!val) return;
+      const key = kind === "tasks" ? "nazarick_tasks" : "nazarick_archive";
+      const items = nazLocalList(key); items.unshift(val);
+      try { localStorage.setItem(key, JSON.stringify(items)); } catch {}
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-naz-del]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const [kind, idxRaw] = (btn.dataset.nazDel ?? "").split(":");
+      const key = kind === "tasks" ? "nazarick_tasks" : "nazarick_archive";
+      const items = nazLocalList(key); items.splice(Number(idxRaw), 1);
+      try { localStorage.setItem(key, JSON.stringify(items)); } catch {}
       render();
     });
   });
