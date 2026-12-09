@@ -74,29 +74,32 @@ assert(!src.includes("data-naz-archive-delete"), "tombol Hapus ARSIP tidak boleh
 
 
 // ARSIP model Titus/Albedo: poin keputusan, bukan tangkapan chat.
-const archiveCode = slice("function nazArchiveDecisionPoints", "// Field hanya diambil")
-  .replace(/function nazArchiveDecisionPoints\(text: string, _source\?: string, createdAtMs\?: number\): string\[\]/,
+const archiveCode = slice("function nazCurateArchivePoints", "// Field hanya diambil")
+  .replace(/function nazCurateArchivePoints\(text: string, _source\?: string, createdAtMs\?: number\): string\[\] \| null/,
+    "function nazCurateArchivePoints(text, source, createdAtMs)")
+  .replace(/function nazArchiveDecisionPoints\(text: string, source\?: string, createdAtMs\?: number\): string\[\]/,
     "function nazArchiveDecisionPoints(text, source, createdAtMs)")
-  .replace("(x: string)", "(x)");
-const nazArchiveDecisionPoints = new Function(
+  .replace(/\(label: string\): string \| undefined/g, "(label)")
+  .replace(/\(v: string\)/g, "(v)");
+const { nazArchiveDecisionPoints, nazCurateArchivePoints } = new Function(
   "nazFormatArchiveDate",
-  `${archiveCode}; return nazArchiveDecisionPoints;`
+  `${archiveCode}; return { nazArchiveDecisionPoints, nazCurateArchivePoints };`
 )((ms) => new Date(ms).toISOString());
 // Contoh lama screenshot 21:38 (Titus, sensus Drive 20.26).
 const titus = nazArchiveDecisionPoints(
   "Salim-sama — pembaruan sensus Drive masuk ke arsip: dengan laporan @Aura & Mare (terhubung sejak 20:17 WIB), keenam anggota yang lain menyusul. Seluruh 10 anggota kini berstatus Drive terhubung. Satu klasifikasi yang saya jaga di arsip: enam laporan terakhir tercatat sebagai pernyataan anggota — bukti aktivitas berkas belum ada.",
   "Dewan Nazarick • Titus Annaeus Secundus", Date.UTC(2026, 11, 9, 13, 26));
-assert.equal(titus[0], "Keputusan: Seluruh 10 anggota kini berstatus Drive terhubung.");
-assert.equal(titus[1], "Diputuskan oleh: Belum tercatat");
-assert(titus[2].startsWith("Kapan: 2026-12-09"));
-assert.equal(titus[3], "Tindak lanjut: Belum tercatat");
+assert.equal(nazCurateArchivePoints(
+  "Salim-sama — pembaruan sensus Drive masuk ke arsip: dengan laporan @Aura & Mare (terhubung sejak 20:17 WIB), keenam anggota yang lain menyusul. Seluruh 10 anggota kini berstatus Drive terhubung. Satu klasifikasi yang saya jaga di arsip: enam laporan terakhir tercatat sebagai pernyataan anggota — bukti aktivitas berkas belum ada.",
+  "Dewan Nazarick • Titus Annaeus Secundus", Date.UTC(2026, 11, 9, 13, 26)), null,
+  "laporan sensus bukan keputusan nyata, tidak boleh jadi entri ARSIP");
 // Keputusan eksplisit dengan pemutus + tindak lanjut tertulis.
 const explicit = nazArchiveDecisionPoints(
   "Keputusan resmi: ARSIP hanya-tambah. Disetujui oleh Salim-sama. Tindak lanjut: Demiurge menerapkan model ini.",
   "Dewan Nazarick • Albedo", Date.UTC(2026, 11, 9, 14, 51));
 assert.equal(explicit[0], "Keputusan: ARSIP hanya-tambah");
 assert.equal(explicit[1], "Diputuskan oleh: Salim-sama");
-assert(explicit[3].startsWith("Tindak lanjut: Tindak lanjut: Demiurge"));
+assert.equal(explicit[3], "Tindak lanjut: Demiurge menerapkan model ini");
 assert(src.includes("nazArchiveDecisionPoints(e.text, e.source, e.createdAtMs)"));
 
 
@@ -104,6 +107,9 @@ assert(src.includes("nazArchiveDecisionPoints(e.text, e.source, e.createdAtMs)")
 const summaryCode = slice("function nazTaskContentSummary", "// Model ARSIP Titus/Albedo")
   .replace(/function nazTaskContentSummary\(it: NazTaskEntry\): string/g, "function nazTaskContentSummary(it)")
   .replace(/function nazTaskSummaryPoints\(it: NazTaskEntry\): string\[\]/g, "function nazTaskSummaryPoints(it)")
+  .replace(/function nazTaskDeadline\(text: string\): string \| undefined/g, "function nazTaskDeadline(text)")
+  .replace(/function nazTaskDecisionSource\(text: string\): string \| undefined/g, "function nazTaskDecisionSource(text)")
+  .replace(/function nazIsRealTaskEntry\(it: NazTaskEntry\): boolean/g, "function nazIsRealTaskEntry(it)")
   .replace(/\(line: string\)/g, "(line)")
   .replace(/\(x: string, max: number\)/g, "(x, max)");
 const longAssignment = `Yuri Alpha: mengecek Gmail dan memperbarui isi laporannya ${"dengan rincian panjang ".repeat(30)}`;
@@ -116,11 +122,13 @@ const { nazTaskSummaryPoints } = new Function(
   () => "Judul cadangan", () => ["Yuri Alpha"], () => "belum-mulai",
   { "belum-mulai": "Belum mulai" });
 const summary = nazTaskSummaryPoints({ text: longAssignment });
-assert.equal(summary.length, 3);
+assert.equal(summary.length, 4);
 assert(summary[0].startsWith("Tugas: Mengecek Gmail dan memperbarui isi laporannya"));
-assert(summary[0].length <= 248, "isi tugas harus dirangkum, bukan pesan panjang mentah");
+assert(!summary[0].includes("…"), "isi tugas utuh, tidak terpotong ellipsis");
+assert(summary[0].includes("dengan rincian panjang"), "isi tugas tidak boleh dipotong");
 assert.equal(summary[1], "Penanggung jawab: Yuri Alpha");
 assert.equal(summary[2], "Tenggat: Belum tercatat");
+assert.equal(summary[3], "Sumber keputusan: Belum tercatat");
 // Teks asli tugas otomatis disimpan utuh untuk audit/pencarian.
 assert(src.includes("nazAddTask(text, `${groupName} • ${senderName}`"));
 assert(src.includes("nazTaskSummaryPoints(it).map"));
@@ -133,4 +141,37 @@ for (const needle of ["naz-list-item naz-archive-item naz-task-item",
 }
 assert(!src.includes("naz-task-foot"), "meta bawah kartu TUGAS lama harus hilang");
 
+
+// Kurasi ARSIP: entri utuh tanpa ellipsis, pemutus/tindak lanjut tertulis diambil.
+const longDecision = "Keputusan: " + "model ARSIP dan TUGAS dirapikan menjadi entri utuh hasil kurasi ".repeat(6).trim()
+  + ". Diputuskan oleh Salim-sama. Tindak lanjut: Demiurge menerapkan kurasi ini dan melaporkan hasilnya kepada Albedo.";
+const curated = nazCurateArchivePoints(longDecision, "Dewan Nazarick • Titus Annaeus Secundus", Date.UTC(2026, 11, 10, 0, 49));
+assert(curated && !curated.join(" ").includes("…"), "keputusan panjang tidak boleh terpotong ellipsis");
+assert.equal(curated[1], "Diputuskan oleh: Salim-sama");
+assert.equal(curated[3], "Tindak lanjut: Demiurge menerapkan kurasi ini dan melaporkan hasilnya kepada Albedo");
+// Potongan chat contoh Salim-sama ditolak kurasi.
+assert.equal(nazCurateArchivePoints(
+  "Keputusan: dua-duanya tercatat rapi sebagai pili…", "Dewan Nazarick • Titus Annaeus Secundus", 1), null);
+assert.equal(nazCurateArchivePoints(
+  "Laporan Demiurge tercatat terkirim du…", "Dewan Nazarick • Albedo", 1), null);
+assert.equal(nazCurateArchivePoints(
+  "Penjelasan: misalnya keputusan dibuat seperti contoh ini untuk Demiurge.", "Dewan Nazarick • Albedo", 1), null);
+assert.equal(nazCurateArchivePoints(
+  "Sebaiknya ARSIP dibuat begini, usulan saya satu kartu satu keputusan.", "Dewan Nazarick • Albedo", 1), null);
+// Berlabel utuh seperti log-keputusan.md.
+const labeled = nazCurateArchivePoints(
+  "Keputusan: Usulan dicabut dan TUGAS sepenuhnya dipegang Albedo.\nDiputuskan oleh: Salim-sama\nKapan: 10 Des 2026, 00.46 WIB\nTindak lanjut: Demiurge merapikan ARSIP dan TUGAS.",
+  "Dewan Nazarick • Albedo", Date.UTC(2026, 11, 9, 17, 46));
+assert.equal(labeled[0], "Keputusan: Usulan dicabut dan TUGAS sepenuhnya dipegang Albedo");
+assert.equal(labeled[1], "Diputuskan oleh: Salim-sama");
+assert.equal(labeled[2], "Kapan: 10 Des 2026, 00.46 WIB");
+assert.equal(labeled[3], "Tindak lanjut: Demiurge merapikan ARSIP dan TUGAS");
+// Render menyaring entri lama potongan chat, data tidak dihapus.
+assert(src.includes("all.filter((e) => nazCurateArchivePoints(e.text, e.source, e.createdAtMs))"));
+assert(src.includes("nazTaskList().filter(nazIsRealTaskEntry)"));
+assert(!slice("function nazTaskContentSummary", "// Field hanya diambil").includes("…`"), "clip ellipsis ARSIP/TUGAS harus hilang");
+assert(!src.includes("slice(0, 240)"), "clip ellipsis TUGAS harus hilang");
+
+assert(src.includes("misalnya|sebagai contoh|contohnya|penjelasan"));
+assert(!src.includes("nazTaskNamesIn(l).length).slice(0, 6)"), "fallback Commander nama saja harus hilang");
 console.log("test-tugas-otomatis: semua lolos");
