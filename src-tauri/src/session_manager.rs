@@ -24946,6 +24946,91 @@ impl SessionManager {
     (false, mentioned)
   }
 
+
+  /// Panggilan nama di awal pesan tanpa "@" (protokol Dewan Nazarick):
+  /// "Demiurge, ..." / "Titus: ..." / "Sebas jawab ..." hanya untuk anggota itu.
+  /// Nama di tengah kalimat atau pertanyaan tentang anggota tidak tertangkap.
+  #[cfg_attr(not(desktop), allow(dead_code))]
+  fn parse_leading_name_call(
+    content: &str,
+    members: &[(AccountKey, String)],
+  ) -> Option<AccountKey> {
+    let text = content.trim_start();
+    if text.starts_with('@') {
+      return None;
+    }
+    // Kata perintah yang sah sesudah nama + spasi (tanpa koma/titik dua).
+    const COMMAND_WORDS: &[&str] = &[
+      "jawab", "tolong", "cek", "periksa", "susun", "buat", "buatkan", "jelaskan",
+      "laporkan", "siapkan", "kerjakan", "lihat", "bantu", "cari", "carikan",
+      "hitung", "rangkum", "tulis", "tuliskan", "kirim", "mulai", "lanjutkan",
+      "berhenti", "dengarkan", "perhatikan", "tes", "test", "hadir", "menghadap",
+      "catat", "arsipkan", "ringkas", "analisis", "nilai", "tinjau", "perbaiki",
+      "tambahkan", "hapus", "buka", "tutup", "panggil", "sampaikan", "pastikan",
+    ];
+    let mut candidates: Vec<(String, AccountKey)> = Vec::new();
+    for (key, alias) in members {
+      let alias = alias.trim();
+      if alias.is_empty() {
+        continue;
+      }
+      let mut forms = vec![alias.to_string()];
+      // Nama pendek: kata pertama alias ("Titus Annaeus Secundus" -> "Titus",
+      // "Pandora's Actor" -> "Pandora", "Yuri Alpha" -> "Yuri").
+      if let Some(first) = alias.split_whitespace().next() {
+        let first = first.trim_end_matches("'s").trim_end_matches('\u{2019}');
+        if first.len() >= 2 {
+          forms.push(first.to_string());
+        }
+      }
+      // Varian ejaan yang dipakai Salim-sama.
+      if alias.eq_ignore_ascii_case("Shalltear Bloodfallen") {
+        forms.push("Shaltear".to_string());
+      }
+      if alias.eq_ignore_ascii_case("Aura & Mare") {
+        forms.push("Aura dan Mare".to_string());
+      }
+      for form in forms {
+        if !candidates.iter().any(|(f, k)| f.eq_ignore_ascii_case(&form) && k == key) {
+          candidates.push((form, key.clone()));
+        }
+      }
+    }
+    candidates.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    for (form, key) in &candidates {
+      let Some(end) = Self::starts_with_ignore_case(text, form) else {
+        continue;
+      };
+      let rest = &text[end..];
+      // Batas kata: "Demiurgex, ..." bukan panggilan.
+      if rest.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) {
+        continue;
+      }
+      let rest_trim = rest.trim_start();
+      if rest_trim.is_empty() {
+        return Some(key.clone()); // pesan hanya nama: panggilan
+      }
+      if rest_trim.starts_with(',') || rest_trim.starts_with(':') {
+        return Some(key.clone());
+      }
+      // Nama + spasi: hanya bila kata berikutnya kata perintah.
+      if rest.starts_with(char::is_whitespace) {
+        let next_word: String = rest_trim
+          .chars()
+          .take_while(|c| c.is_alphabetic())
+          .collect::<String>()
+          .to_lowercase();
+        if COMMAND_WORDS.contains(&next_word.as_str()) {
+          return Some(key.clone());
+        }
+      }
+      // Nama cocok di awal tetapi bukan bentuk panggilan: jangan tangkap
+      // kandidat lain yang lebih pendek dari nama yang sama.
+      return None;
+    }
+    None
+  }
+
   #[cfg_attr(not(desktop), allow(dead_code))]
   fn strip_routing_mentions(content: &str, members: &[(AccountKey, String)]) -> String {
     let sorted_aliases: Vec<String> = Self::build_member_mention_tokens(members)
@@ -25937,7 +26022,13 @@ impl SessionManager {
     auto_channels: Option<Vec<String>>,
     now: u64,
   ) -> Result<Vec<(AccountKey, String, Option<ProviderId>)>, String> {
-    let (mention_all, mentioned_keys) = Self::parse_at_mentions(trimmed_content, eligible_members);
+    let (mention_all, mut mentioned_keys) =
+      Self::parse_at_mentions(trimmed_content, eligible_members);
+    if !mention_all && mentioned_keys.is_empty() {
+      if let Some(called) = Self::parse_leading_name_call(trimmed_content, eligible_members) {
+        mentioned_keys.push(called);
+      }
+    }
     if mention_all {
       return Ok(
         eligible_members
@@ -32634,6 +32725,36 @@ mod tests {
 
     drop(locked);
     let _ = std::fs::remove_dir_all(&temp_dir);
+  }
+
+
+  #[test]
+  fn parse_leading_name_call_only_catches_addressed_member() {
+    let mk = |n: u32| AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: format!("00000000-0000-4000-8000-{n:012}"),
+    };
+    let (albedo, demiurge, titus, aura_mare, shalltear) =
+      (mk(1), mk(2), mk(3), mk(4), mk(5));
+    let members = vec![
+      (albedo.clone(), "Albedo".to_string()),
+      (demiurge.clone(), "Demiurge".to_string()),
+      (titus.clone(), "Titus Annaeus Secundus".to_string()),
+      (aura_mare.clone(), "Aura & Mare".to_string()),
+      (shalltear.clone(), "Shalltear Bloodfallen".to_string()),
+    ];
+    let call = |text: &str| SessionManager::parse_leading_name_call(text, &members);
+    // Tertangkap: koma, titik dua, nama pendek, spasi + perintah, nama saja.
+    assert_eq!(call("Demiurge, tes sebut nama tanpa tanda. Jawab singkat."), Some(demiurge.clone()));
+    assert_eq!(call("Titus: catat keputusan ini"), Some(titus.clone()));
+    assert_eq!(call("Aura & Mare, laporkan Lantai 6"), Some(aura_mare.clone()));
+    assert_eq!(call("Shaltear jawab singkat"), Some(shalltear.clone()));
+    assert_eq!(call("albedo"), Some(albedo.clone()));
+    // Tidak tertangkap: nama di tengah, pertanyaan tentang anggota, @mention.
+    assert_eq!(call("Tolong tanyakan ke Demiurge soal strategi"), None);
+    assert_eq!(call("Demiurge itu siapa?"), None);
+    assert_eq!(call("@Demiurge jawab singkat"), None);
+    assert_eq!(call("Bagaimana status pasukan?"), None);
   }
 
   #[test]
