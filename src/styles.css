@@ -11697,6 +11697,10 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-task-status.st-menunggu-bukti{color:#ffd28c;border-color:rgba(230,180,90,.7)}
 .naz-task-status.st-menunggu-keputusan{color:#f0b8e0;border-color:rgba(220,140,200,.65)}
 .naz-task-status.st-selesai-terverifikasi{color:#7fe3a8;border-color:rgba(90,200,140,.65)}
+/* Kartu TUGAS model ARSIP (Salim-sama 2026-12-10): meta emas di atas,
+   Salin ikon kanan atas, Status badge emas mencolok di bawah meta */
+.naz-task-status-row{display:flex;margin:2px 0 8px}
+.naz-task-status-badge{font-size:13px;font-weight:800;letter-spacing:.03em;padding:6px 14px;border:1.5px solid rgba(212,175,55,.95);color:#F2D98C;background:linear-gradient(180deg,rgba(201,162,39,.32),rgba(201,162,39,.14));box-shadow:0 0 0 1px rgba(11,11,14,.35) inset}
 .naz-task-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}
 .naz-task-field{min-width:0}
 .naz-task-field-label{display:block;font-size:11px;font-weight:700;letter-spacing:.04em;color:#D4AF37;text-transform:uppercase;margin-bottom:2px}

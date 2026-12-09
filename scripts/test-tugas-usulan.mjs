@@ -116,14 +116,21 @@ const { nazTaskSummaryPoints } = new Function(
   () => "Judul cadangan", () => ["Yuri Alpha"], () => "belum-mulai",
   { "belum-mulai": "Belum mulai" });
 const summary = nazTaskSummaryPoints({ text: longAssignment });
-assert.equal(summary.length, 4);
+assert.equal(summary.length, 3);
 assert(summary[0].startsWith("Tugas: Mengecek Gmail dan memperbarui isi laporannya"));
 assert(summary[0].length <= 248, "isi tugas harus dirangkum, bukan pesan panjang mentah");
 assert.equal(summary[1], "Penanggung jawab: Yuri Alpha");
 assert.equal(summary[2], "Tenggat: Belum tercatat");
-assert.equal(summary[3], "Status: Belum mulai");
 // Teks asli tugas otomatis disimpan utuh untuk audit/pencarian.
 assert(src.includes("nazAddTask(text, `${groupName} • ${senderName}`"));
 assert(src.includes("nazTaskSummaryPoints(it).map"));
+// Kartu TUGAS model ARSIP: meta emas di atas, Salin ikon kanan atas,
+// Status badge mencolok terlabel, bukan bullet yang tenggelam.
+for (const needle of ["naz-list-item naz-archive-item naz-task-item",
+  "naz-task-status-badge", "Status: ${escapeHtml(NAZ_TASK_STATUS_LABELS[status])}",
+  "data-naz-task-copy", "[data-naz-task-copy]"]) {
+  assert(src.includes(needle), `model kartu TUGAS/ARSIP tidak ditemukan: ${needle}`);
+}
+assert(!src.includes("naz-task-foot"), "meta bawah kartu TUGAS lama harus hilang");
 
 console.log("test-tugas-otomatis: semua lolos");

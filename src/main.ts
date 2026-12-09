@@ -8894,11 +8894,12 @@ function nazTaskSummaryPoints(it: NazTaskEntry): string[] {
     || nazStrictTaskLines(it.text)[0]?.deadline
     || it.text.match(/(?:deadline|tenggat|batas waktu|paling lambat)\s*[:\-]?\s*([^\n.;]{3,40})/i)?.[1]?.trim()
     || "Belum tercatat";
+  // Status tidak lagi bullet di sini: tampil sebagai badge mencolok di kartu
+  // (model ARSIP, perintah Salim-sama 2026-12-10) agar tidak tenggelam.
   return [
     `Tugas: ${nazTaskContentSummary(it)}`,
     `Penanggung jawab: ${assignees.length ? assignees.join(", ") : "Belum tercatat"}`,
     `Tenggat: ${deadline}`,
-    `Status: ${NAZ_TASK_STATUS_LABELS[nazTaskStatus(it)]}`,
   ];
 }
 // Model ARSIP Titus/Albedo (disetujui Salim-sama 2026-12-09 21:51 WIB):
@@ -9203,10 +9204,8 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       <div class="naz-filter-note">Tugas tercatat otomatis dari pembagian Commander dan penugasan jelas Albedo. Salim-sama cukup mengecek.</div>
       </div>` : ""}
       ${items.length ? items.map((it) => {
-        return `<div class="naz-task-card">
-        <ul class="naz-task-points">${nazTaskSummaryPoints(it).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}${it.decisionSource ? `<li>Sumber keputusan: ${escapeHtml(it.decisionSource)}</li>` : ""}${it.evidenceUrl ? `<li>Bukti: <a class="naz-task-evidence" href="${escapeHtml(it.evidenceUrl)}" target="_blank" rel="noopener noreferrer">Buka bukti</a></li>` : ""}</ul>
-        <div class="naz-task-foot"><span class="naz-task-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(it.source)}` : ""}${it.auto ? " • Otomatis" : ""}</span></div>
-      </div>`;
+        const status = nazTaskStatus(it);
+        return `<div class="naz-list-item naz-archive-item naz-task-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(it.source)}` : ""}${it.auto ? " • Otomatis" : ""}</div><div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge st-${status}">Status: ${escapeHtml(NAZ_TASK_STATUS_LABELS[status])}</span></div><ul class="naz-task-points naz-archive-points">${nazTaskSummaryPoints(it).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}${it.decisionSource ? `<li>Sumber keputusan: ${escapeHtml(it.decisionSource)}</li>` : ""}${it.evidenceUrl ? `<li>Bukti: <a class="naz-task-evidence" href="${escapeHtml(it.evidenceUrl)}" target="_blank" rel="noopener noreferrer">Buka bukti</a></li>` : ""}</ul></div><div class="naz-archive-actions"><button class="naz-archive-btn naz-archive-copy-btn" data-naz-task-copy="${escapeHtml(it.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div></div>`;
       }).join("") : `<div class="naz-empty">${all.length ? "Tidak ada tugas yang cocok dengan filter." : "Belum ada tugas tercatat."}</div>`}
     </div></div>`;
 }
@@ -12253,6 +12252,16 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     btn.addEventListener("click", () => {
       const entry = nazArchiveList().find((e) => e.id === btn.dataset.nazArchiveCopy);
       if (entry) void copyTextWithFlash(entry.text, btn, "Tersalin");
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-naz-task-copy]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const entry = nazTaskList().find((e) => e.id === btn.dataset.nazTaskCopy);
+      if (!entry) return;
+      const meta = `${nazFormatArchiveDate(entry.createdAtMs)}${entry.source ? ` • ${entry.source}` : ""}${entry.auto ? " • Otomatis" : ""}`;
+      const text = [meta, ...nazTaskSummaryPoints(entry),
+        `Status: ${NAZ_TASK_STATUS_LABELS[nazTaskStatus(entry)]}`].join("\n");
+      void copyTextWithFlash(text, btn, "Tersalin");
     });
   });
 
