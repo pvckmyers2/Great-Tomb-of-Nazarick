@@ -11704,3 +11704,11 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-task-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
 .naz-task-meta{flex:1;min-width:0;font-size:11.5px;color:#b8b0a0;word-break:break-word}
 .naz-task-del{min-height:30px;padding:3px 11px}
+
+/* Tombol enter/Kirim desain 4 pilihan Salim-sama: kotak membulat kecil
+   ungu gelap, border dan ikon enter emas, tanpa tulisan lebar */
+.group-send-btn.naz-send-icon{width:42px;height:42px;flex:0 0 42px;padding:0;display:grid;place-items:center;background:#24153d!important;color:#D4AF37!important;border:1px solid #C9A227!important;border-radius:13px!important}
+.group-send-btn.naz-send-icon svg{width:20px;height:20px;display:block}
+.group-send-btn.naz-send-icon:hover:not(:disabled){background:#2A1A3A!important}
+.group-send-btn.naz-send-icon:disabled{opacity:.45;cursor:default}
+.mobile-shell .group-send-btn.naz-send-icon{width:42px;height:42px;padding:0}
