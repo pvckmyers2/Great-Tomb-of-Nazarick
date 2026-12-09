@@ -4125,6 +4125,10 @@ const NAZARICK_MEMBER_UI: Record<string, { cls: string; title: string; avatar: s
   "Shalltear Bloodfallen": { cls: "member-shalltear", title: "KEAMANAN", avatar: "/avatars/shalltear.png" },
   "Yuri Alpha": { cls: "member-yuri", title: "PLEIADES", avatar: "/avatars/yuri.png" },
   "CZ": { cls: "member-cz", title: "PLEIADES", avatar: "/avatars/cz.png" },
+  "Lupusregina Beta": { cls: "member-lupusregina", title: "PLEIADES", avatar: "/avatars/lupusregina.png" },
+  "Narberal Gamma": { cls: "member-narberal", title: "PLEIADES", avatar: "/avatars/narberal.png" },
+  "Solution Epsilon": { cls: "member-solution", title: "PLEIADES", avatar: "/avatars/solution.png" },
+  "Entoma Vasilissa Zeta": { cls: "member-entoma", title: "PLEIADES", avatar: "/avatars/entoma.png" },
 };
 function nazarickMemberClass(name: string): string {
   return NAZARICK_MEMBER_UI[name]?.cls ?? "";
@@ -10716,7 +10720,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <button id="mobile-group-back-btn" class="ghost-icon-btn mobile-chat-back-btn" type="button" title="${tHtml("返回消息列表")}">←</button>
           <div class="naz-seal" aria-hidden="true">★</div>
           <div class="naz-group-head-text"><h2 class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name.toUpperCase())}</h2>
-          <div class="naz-group-sub">● Meja Dewan • ${activeGroup.members.length} anggota</div></div>
+          <div class="naz-group-sub">● ${activeGroup.name === "Pleiades" ? "Di bawah Sebas Tian" : "Meja Dewan"} • ${activeGroup.members.length} anggota</div></div>
         </div>
         <div class="wx-mob-group-right">
           <button id="group-copy-all-btn" class="wx-hdr-btn icon-only" type="button" title="${tHtml("复制全部对话")}" aria-label="${tHtml("复制全部对话")}">${ICON_COPY}</button>

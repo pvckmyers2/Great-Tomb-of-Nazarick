@@ -11591,3 +11591,24 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg.member-cz .group-msg-name{color:#D4AF37;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
 .group-msg.member-cz .group-bubble .group-pin-icon-btn{background:#2E2150!important;color:#FFE9A8!important;border:1px solid rgba(212,175,55,.65)!important}
 .group-msg.member-cz .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}
+/* Bubble maid Pleiades: palet hitam-emas-gading-ungu tua, teks kontras */
+.group-msg.member-lupusregina .group-bubble{background:linear-gradient(180deg,#3A2440,#241430)!important;color:#FFF1E0!important;border:1px solid rgba(212,175,55,.55)!important;border-radius:18px!important}
+.group-msg.member-lupusregina .group-bubble *{color:#FFF1E0!important}
+.group-msg.member-lupusregina .group-msg-name{color:#E6C87E;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-lupusregina .group-bubble .group-pin-icon-btn{background:#4A3054!important;color:#FFE9A8!important;border:1px solid rgba(212,175,55,.6)!important}
+.group-msg.member-lupusregina .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}
+.group-msg.member-narberal .group-bubble{background:linear-gradient(180deg,#F1E8D2,#E4D6B4)!important;color:#241A2E!important;border:1px solid rgba(122,84,180,.6)!important;border-radius:18px!important}
+.group-msg.member-narberal .group-bubble *{color:#241A2E!important}
+.group-msg.member-narberal .group-msg-name{color:#4A357A;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-narberal .group-bubble .group-pin-icon-btn{background:#FFFDF4!important;color:#4A357A!important;border:1px solid rgba(122,84,180,.65)!important}
+.group-msg.member-narberal .group-bubble .group-pin-icon-btn *{color:#4A357A!important}
+.group-msg.member-solution .group-bubble{background:linear-gradient(180deg,#201838,#140E28)!important;color:#EDE8FF!important;border:1px solid rgba(201,162,39,.6)!important;border-radius:18px!important}
+.group-msg.member-solution .group-bubble *{color:#EDE8FF!important}
+.group-msg.member-solution .group-msg-name{color:#D4AF37;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-solution .group-bubble .group-pin-icon-btn{background:#322452!important;color:#F2D98C!important;border:1px solid rgba(212,175,55,.6)!important}
+.group-msg.member-solution .group-bubble .group-pin-icon-btn *{color:#F2D98C!important}
+.group-msg.member-entoma .group-bubble{background:linear-gradient(180deg,#2E1E4A,#1C1233)!important;color:#F5E9C8!important;border:1px solid rgba(150,120,220,.55)!important;border-radius:18px!important}
+.group-msg.member-entoma .group-bubble *{color:#F5E9C8!important}
+.group-msg.member-entoma .group-msg-name{color:#C9A8FF;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-entoma .group-bubble .group-pin-icon-btn{background:#40306B!important;color:#FFE9A8!important;border:1px solid rgba(212,175,55,.55)!important}
+.group-msg.member-entoma .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}

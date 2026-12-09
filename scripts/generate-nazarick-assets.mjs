@@ -96,6 +96,9 @@ const GLYPHS = {
   T: ["11111","00100","00100","00100","00100","00100","00100"],
   Y: ["10001","10001","01010","00100","00100","00100","00100"],
   Z: ["11111","00001","00010","00100","01000","10000","11111"],
+  L: ["10000","10000","10000","10000","10000","10000","11111"],
+  N: ["10001","11001","10101","10011","10001","10001","10001"],
+  E: ["11111","10000","10000","11110","10000","10000","11111"],
 };
 function monogram(letter, bg, fg, ring) {
   return (x, y) => {
@@ -148,6 +151,10 @@ save("public/avatars/cocytus.png", png(256, 256, monogram("C", [11, 11, 14, 255]
 save("public/avatars/shalltear.png", png(256, 256, monogram("S", [42, 26, 58, 255], WHITE, GOLD)));
 save("public/avatars/yuri.png", png(256, 256, monogram("Y", [245, 241, 230, 255], [11, 11, 14, 255], PURPLE)));
 save("public/avatars/cz.png", png(256, 256, monogram("Z", [24, 20, 44, 255], GOLD, GOLD)));
+save("public/avatars/lupusregina.png", png(256, 256, monogram("L", [58, 36, 64, 255], WHITE, GOLD)));
+save("public/avatars/narberal.png", png(256, 256, monogram("N", [245, 241, 230, 255], [42, 26, 58, 255], PURPLE)));
+save("public/avatars/solution.png", png(256, 256, monogram("S", [32, 24, 56, 255], GOLD, GOLD)));
+save("public/avatars/entoma.png", png(256, 256, monogram("E", [46, 30, 74, 255], [245, 233, 200, 255], GOLD)));
 save("public/logos/muse.png", png(256, 256, tile("M")));
 save("public/logos/cue.png", png(256, 256, tile("C")));
 save("public/logos/xiaodou.png", png(256, 256, tile("X")));

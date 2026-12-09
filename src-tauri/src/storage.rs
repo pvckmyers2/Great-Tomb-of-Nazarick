@@ -974,6 +974,7 @@ pub struct AccountsStoreFile {
 pub const NAZARICK_ALBEDO_UUID: &str = "a1bed000-0000-4000-8000-000000000001";
 pub const NAZARICK_DEMIURGE_UUID: &str = "de111111-1111-4111-8111-111111111111";
 pub const NAZARICK_GROUP_ID: &str = "dewan-nazarick-meja-dewan";
+pub const NAZARICK_PLEIADES_GROUP_ID: &str = "pleiades-nazarick";
 
 /// Seluruh anggota Dewan Nazarick: (UUID slot, nama, avatar, gelar/jabatan).
 /// Slot bersifat kosong (tanpa sesi/password); login tiap akun hanya oleh Salim-sama.
@@ -989,6 +990,16 @@ pub const NAZARICK_MEMBERS: &[(&str, &str, &str, &str)] = &[
   ("5a11ea09-0000-4000-8000-000000000009", "Shalltear Bloodfallen", "/avatars/shalltear.png", "Komandan Keamanan dan Penegakan"),
   ("901a0010-0000-4000-8000-000000000010", "Yuri Alpha", "/avatars/yuri.png", "Pleiades, notulen dan arsip Dewan"),
   ("c2000011-0000-4000-8000-000000000011", "CZ", "/avatars/cz.png", "Pleiades, teknis dan otomasi"),
+];
+
+/// Maid Pleiades di luar Meja Dewan: (UUID slot, nama, avatar, gelar/jabatan).
+/// Mereka tetap di bawah Sebas Tian dan berkumpul di ruang Pleiades sendiri;
+/// Yuri Alpha dan CZ tetap di Meja Dewan sebagai penghubung.
+pub const NAZARICK_PLEIADES_MEMBERS: &[(&str, &str, &str, &str)] = &[
+  ("10095012-0000-4000-8000-000000000012", "Lupusregina Beta", "/avatars/lupusregina.png", "Pleiades, penjaga dan pengintai, di bawah Sebas Tian"),
+  ("9a9be013-0000-4000-8000-000000000013", "Narberal Gamma", "/avatars/narberal.png", "Pleiades, sihir dan pengawalan, di bawah Sebas Tian"),
+  ("501a7014-0000-4000-8000-000000000014", "Solution Epsilon", "/avatars/solution.png", "Pleiades, infiltrasi, di bawah Sebas Tian"),
+  ("e9709a15-0000-4000-8000-000000000015", "Entoma Vasilissa Zeta", "/avatars/entoma.png", "Pleiades, pemantauan dan riset, di bawah Sebas Tian"),
 ];
 
 fn nazarick_seed_account(uuid: &str, alias: &str, avatar: &str) -> AccountRecord {
@@ -1031,10 +1042,47 @@ impl Default for AccountsStoreFile {
       })
       .collect();
     let albedo = keys[0].clone();
+    let pleiades_keys: Vec<AccountKey> = NAZARICK_PLEIADES_MEMBERS
+      .iter()
+      .map(|(uuid, _, _, _)| AccountKey {
+        provider_id: ProviderId::muse(),
+        uuid: uuid.to_string(),
+      })
+      .collect();
+    // Ruang Pleiades: Sebas Tian (pengawas) + Yuri Alpha + CZ (penghubung
+    // Meja Dewan) + empat maid lainnya. Indeks mengikuti NAZARICK_MEMBERS:
+    // Sebas Tian = 3, Yuri Alpha = 9, CZ = 10.
+    let pleiades_room_members: Vec<AccountKey> = vec![
+      keys[3].clone(),
+      keys[9].clone(),
+      keys[10].clone(),
+    ]
+    .into_iter()
+    .chain(pleiades_keys.iter().cloned())
+    .collect();
+    let pleiades_room_roles: Vec<GroupMemberRole> = vec![
+      (keys[3].clone(), NAZARICK_MEMBERS[3].3),
+      (keys[9].clone(), NAZARICK_MEMBERS[9].3),
+      (keys[10].clone(), NAZARICK_MEMBERS[10].3),
+    ]
+    .into_iter()
+    .chain(
+      pleiades_keys
+        .iter()
+        .cloned()
+        .zip(NAZARICK_PLEIADES_MEMBERS.iter().map(|m| m.3)),
+    )
+    .map(|(key, role)| GroupMemberRole {
+      member: key,
+      role: role.to_string(),
+      cue_agent_uid: None,
+    })
+    .collect();
     Self {
       version: STORE_VERSION,
       accounts: NAZARICK_MEMBERS
         .iter()
+        .chain(NAZARICK_PLEIADES_MEMBERS.iter())
         .map(|(uuid, alias, avatar, _)| nazarick_seed_account(uuid, alias, avatar))
         .collect(),
       last_committed: None,
@@ -1059,6 +1107,20 @@ impl Default for AccountsStoreFile {
         workflow_mode: GroupWorkflowMode::Parallel,
         max_relay_hops: 2,
         commander: Some(albedo),
+        thread_bindings: Vec::new(),
+      },
+      GroupChatRecord {
+        id: NAZARICK_PLEIADES_GROUP_ID.to_string(),
+        name: "Pleiades".to_string(),
+        members: pleiades_room_members,
+        created_at_ms: 0,
+        messages: Vec::new(),
+        shared_context: "Ruang Pleiades Nazarick bersama Salim-sama. Para maid Pleiades tetap di bawah Sebas Tian sebagai pengawas; Yuri Alpha dan CZ adalah penghubung ke Meja Dewan; Lupusregina Beta, Narberal Gamma, Solution Epsilon, dan Entoma Vasilissa Zeta berkumpul di ruang ini dan masuk Meja Dewan hanya bila dipanggil. Gunakan Bahasa Indonesia yang sopan, panggil user Salim-sama. Hanya anggota yang dipanggil dengan @nama yang menjawab, kecuali Salim-sama meminta semuanya.".to_string(),
+        shared_skills: Vec::new(),
+        member_roles: pleiades_room_roles,
+        workflow_mode: GroupWorkflowMode::Parallel,
+        max_relay_hops: 2,
+        commander: Some(keys[3].clone()),
         thread_bindings: Vec::new(),
       }],
       external_agents: Vec::new(),
@@ -1116,9 +1178,42 @@ pub fn ensure_nazarick_dewan_members(store: &mut AccountsStoreFile) -> bool {
     };
     member_keys.push(key);
   }
+  // Slot empat maid Pleiades di luar Meja Dewan, dipulihkan dengan cara yang
+  // sama bila kotaknya terhapus.
+  let mut pleiades_keys: Vec<AccountKey> = Vec::new();
+  for (uuid, alias, avatar, _role) in NAZARICK_PLEIADES_MEMBERS.iter() {
+    let short_name = alias.split_whitespace().next().unwrap_or(alias);
+    let existing = store.accounts.iter().position(|a| {
+      a.provider_id == ProviderId::muse()
+        && (a.uuid == *uuid
+          || a.alias.trim().eq_ignore_ascii_case(alias)
+          || a.alias.trim().eq_ignore_ascii_case(short_name))
+    });
+    let key = if let Some(idx) = existing {
+      AccountKey {
+        provider_id: ProviderId::muse(),
+        uuid: store.accounts[idx].uuid.clone(),
+      }
+    } else {
+      store
+        .accounts
+        .push(nazarick_seed_account(uuid, alias, avatar));
+      changed = true;
+      AccountKey {
+        provider_id: ProviderId::muse(),
+        uuid: uuid.to_string(),
+      }
+    };
+    pleiades_keys.push(key);
+  }
   let group = &mut store.group_chats[group_idx];
   let mut ordered_members = member_keys.clone();
   for member in group.members.iter() {
+    // Empat maid Pleiades tidak duduk di Meja Dewan (tetap 11 anggota);
+    // Yuri Alpha dan CZ tetap sebagai penghubung.
+    if pleiades_keys.iter().any(|k| k.uuid == member.uuid) {
+      continue;
+    }
     if !ordered_members.iter().any(|m| m.uuid == member.uuid) {
       ordered_members.push(member.clone());
     }
@@ -1130,6 +1225,86 @@ pub fn ensure_nazarick_dewan_members(store: &mut AccountsStoreFile) -> bool {
   for (key, (_uuid, _alias, _avatar, role)) in member_keys.iter().zip(NAZARICK_MEMBERS.iter()) {
     if !group.member_roles.iter().any(|r| r.member.uuid == key.uuid) {
       group.member_roles.push(GroupMemberRole {
+        member: key.clone(),
+        role: role.to_string(),
+        cue_agent_uid: None,
+      });
+      changed = true;
+    }
+  }
+  // Ruang Pleiades sendiri: Sebas Tian + Yuri Alpha + CZ + empat maid.
+  // Indeks member_keys mengikuti NAZARICK_MEMBERS: Sebas = 3, Yuri = 9, CZ = 10.
+  let pleiades_room_members: Vec<AccountKey> = vec![
+    member_keys[3].clone(),
+    member_keys[9].clone(),
+    member_keys[10].clone(),
+  ]
+  .into_iter()
+  .chain(pleiades_keys.iter().cloned())
+  .collect();
+  let pleiades_room_roles: Vec<(AccountKey, &str)> = vec![
+    (member_keys[3].clone(), NAZARICK_MEMBERS[3].3),
+    (member_keys[9].clone(), NAZARICK_MEMBERS[9].3),
+    (member_keys[10].clone(), NAZARICK_MEMBERS[10].3),
+  ]
+  .into_iter()
+  .chain(
+    pleiades_keys
+      .iter()
+      .cloned()
+      .zip(NAZARICK_PLEIADES_MEMBERS.iter().map(|m| m.3)),
+  )
+  .collect();
+  let pleiades_idx = match store
+    .group_chats
+    .iter()
+    .position(|g| g.id == NAZARICK_PLEIADES_GROUP_ID)
+  {
+    Some(idx) => idx,
+    None => {
+      store.group_chats.push(GroupChatRecord {
+        id: NAZARICK_PLEIADES_GROUP_ID.to_string(),
+        name: "Pleiades".to_string(),
+        members: pleiades_room_members.clone(),
+        created_at_ms: 0,
+        messages: Vec::new(),
+        shared_context: "Ruang Pleiades Nazarick bersama Salim-sama. Para maid Pleiades tetap di bawah Sebas Tian sebagai pengawas; Yuri Alpha dan CZ adalah penghubung ke Meja Dewan; Lupusregina Beta, Narberal Gamma, Solution Epsilon, dan Entoma Vasilissa Zeta berkumpul di ruang ini dan masuk Meja Dewan hanya bila dipanggil. Gunakan Bahasa Indonesia yang sopan, panggil user Salim-sama. Hanya anggota yang dipanggil dengan @nama yang menjawab, kecuali Salim-sama meminta semuanya.".to_string(),
+        shared_skills: Vec::new(),
+        member_roles: pleiades_room_roles
+          .iter()
+          .map(|(key, role)| GroupMemberRole {
+            member: key.clone(),
+            role: role.to_string(),
+            cue_agent_uid: None,
+          })
+          .collect(),
+        workflow_mode: GroupWorkflowMode::Parallel,
+        max_relay_hops: 2,
+        commander: Some(member_keys[3].clone()),
+        thread_bindings: Vec::new(),
+      });
+      changed = true;
+      store.group_chats.len() - 1
+    }
+  };
+  let pleiades_group = &mut store.group_chats[pleiades_idx];
+  let mut ordered_pleiades = pleiades_room_members.clone();
+  for member in pleiades_group.members.iter() {
+    if !ordered_pleiades.iter().any(|m| m.uuid == member.uuid) {
+      ordered_pleiades.push(member.clone());
+    }
+  }
+  if pleiades_group.members != ordered_pleiades {
+    pleiades_group.members = ordered_pleiades;
+    changed = true;
+  }
+  for (key, role) in pleiades_room_roles.iter() {
+    if !pleiades_group
+      .member_roles
+      .iter()
+      .any(|r| r.member.uuid == key.uuid)
+    {
+      pleiades_group.member_roles.push(GroupMemberRole {
         member: key.clone(),
         role: role.to_string(),
         cue_agent_uid: None,
