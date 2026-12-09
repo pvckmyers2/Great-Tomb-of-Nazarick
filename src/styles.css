@@ -11650,3 +11650,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-board-quota{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:#cbbd93;text-align:right}
 .naz-board-task{flex:1;min-width:0;color:var(--naz-ivory);word-break:break-word}
 .naz-board-empty{color:#9a927f;font-size:13px;padding:2px 0 8px}
+
+/* Kolom tulis pesan mobile: satu baris terbaca penuh, tidak terpotong */
+.mobile-shell .group-chat-input{min-height:42px;line-height:1.35;padding-top:10px;padding-bottom:10px}
+.mobile-shell .group-chat-input::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

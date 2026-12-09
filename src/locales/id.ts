@@ -116,7 +116,7 @@ export const indonesian: Readonly<Record<string, string>> = {
   "并行": "Paralel",
   "评审": "Review",
   "评审流": "Review",
-  "输入消息，@ 点名，/ 调出模板…": "Tulis pesan... ketik @ untuk menyebut",
+  "输入消息，@ 点名，/ 调出模板…": "Tulis pesan...",
   "群聊：{0}": "Dewan: {0}",
   "向全部有效成员转发": "Kirim ke semua anggota aktif",
   "指挥官派活": "Commander",
