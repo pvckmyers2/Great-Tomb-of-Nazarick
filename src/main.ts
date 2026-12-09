@@ -1525,7 +1525,7 @@ let optimisticSwitching: AccountKey | null = null;
 let busy = false;
 let viewMode: "provider" | "groups" = "provider";
 let mobileGroupListOpen = false;
-type MobileTab = "messages" | "contacts" | "tasks" | "archive" | "me";
+type MobileTab = "messages" | "contacts" | "tasks" | "progress" | "archive" | "me";
 let mobileTab: MobileTab = "messages";
 let mobileQuickMenuOpen = false;
 let mobileContactQuery = "";
@@ -9161,6 +9161,105 @@ function nazFormatArchiveDate(ms: number): string {
     return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
   } catch { return new Date(ms).toLocaleString(); }
 }
+// Menu PROGRES (disetujui Salim-sama 2026-12-10 00:59 WIB, dicatat Albedo):
+// satu kartu per PR/proyek agar status pengerjaan terlihat tanpa membongkar
+// chat. Isinya diturunkan dari kartu TUGAS nyata (penugasan Albedo/Commander)
+// yang statusnya diperbarui laporan anggota; bukan potongan chat. Salim-sama
+// hanya mengecek, tidak mengubah apa pun di menu ini.
+const NAZ_PROGRESS_STATUSES = ["belum-mulai", "sedang-dikerjakan", "menunggu-bukti", "selesai"] as const;
+type NazProgressStatus = typeof NAZ_PROGRESS_STATUSES[number];
+const NAZ_PROGRESS_STATUS_LABELS: Record<NazProgressStatus, string> = {
+  "belum-mulai": "Belum mulai",
+  "sedang-dikerjakan": "Sedang dikerjakan",
+  "menunggu-bukti": "Menunggu bukti",
+  "selesai": "Selesai",
+};
+type NazProgressSubtask = { member: string; task: string; status: NazProgressStatus; evidenceUrl?: string };
+type NazProgressProject = { id: string; name: string; coordinator: string; updatedAtMs: number; subtasks: NazProgressSubtask[] };
+function nazProgressStatusOf(it: NazTaskEntry): NazProgressStatus {
+  const st = nazTaskStatus(it);
+  if (st === "selesai-terverifikasi") return "selesai";
+  if (st === "menunggu-bukti") return "menunggu-bukti";
+  if (st === "berjalan" || st === "menunggu-keputusan") return "sedang-dikerjakan";
+  return "belum-mulai";
+}
+function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
+  // Kartu contoh PR ARSIP/TUGAS sesuai pembagian resmi Albedo 00:49 WIB.
+  // Status yang belum terbukti tidak dikarang selesai.
+  const seed: NazProgressProject = {
+    id: "pr-arsip-tugas",
+    name: "PR ARSIP/TUGAS",
+    coordinator: "Albedo",
+    updatedAtMs: Date.parse("2026-12-10T00:59:00+07:00"),
+    subtasks: [
+      { member: "Titus Annaeus Secundus", task: "Siapkan contoh entri ARSIP utuh hasil kurasi dan periksa isi ARSIP", status: "belum-mulai" },
+      { member: "Demiurge", task: "Rancang dan bangun perbaikan ARSIP/TUGAS di app", status: "menunggu-bukti",
+        evidenceUrl: "https://github.com/pvckmyers2/Great-Tomb-of-Nazarick/commit/8fc66e8" },
+      { member: "Yuri Alpha", task: "Catat pelaksanaan PR di notulen dan siapkan daftar entri yang perlu dikurasi", status: "belum-mulai" },
+      { member: "CZ", task: "Periksa teknis tampilan kartu TUGAS dan entri ARSIP", status: "belum-mulai" },
+      { member: "Sebas Tian", task: "Uji tampilan ARSIP/TUGAS di perangkat dengan tangkapan layar sebagai bukti", status: "belum-mulai" },
+    ],
+  };
+  const rank = (s: NazProgressStatus) => NAZ_PROGRESS_STATUSES.indexOf(s);
+  const real = tasks.filter(nazIsRealTaskEntry);
+  const others = new Map<string, NazProgressProject>();
+  for (const it of real) {
+    const updated = Math.max(it.createdAtMs || 0, ...(it.audit ?? []).map((a) => a.atMs || 0));
+    const evidence = it.evidenceUrl?.trim() || it.text.match(/https?:\/\/[^\s)]+/)?.[0]?.replace(/[.,;]+$/, "");
+    // Laporan/penugasan PR ARSIP/TUGAS memperbarui kartu contoh di atas.
+    if (/PR\s+ARSIP|ARSIP\s*\/\s*TUGAS|kurasi\s+ARSIP|entri\s+utuh/i.test(it.text)) {
+      for (const member of nazTaskAssignees(it)) {
+        const sub = seed.subtasks.find((x) => x.member === member);
+        if (!sub) continue;
+        const st = nazProgressStatusOf(it);
+        if (rank(st) > rank(sub.status)) sub.status = st;
+        if (evidence && rank(st) >= rank(sub.status)) sub.evidenceUrl = evidence;
+        if (updated > seed.updatedAtMs) seed.updatedAtMs = updated;
+      }
+      continue;
+    }
+    const prName = it.text.match(/\bPR\s+([A-Z][^\n.;:]{2,60})/)?.[1]?.trim().replace(/\s+/g, " ");
+    const name = prName ? `PR ${prName}` : (it.decisionSource?.trim() || nazTaskDecisionSource(it.text) || "Penugasan Dewan Nazarick");
+    const key = name.toLowerCase();
+    let project = others.get(key);
+    if (!project) {
+      project = { id: `progres-${key.replace(/[^a-z0-9]+/g, "-")}`, name, coordinator: "Albedo", updatedAtMs: 0, subtasks: [] };
+      others.set(key, project);
+    }
+    if (updated > project.updatedAtMs) project.updatedAtMs = updated;
+    const members = nazTaskAssignees(it);
+    for (const member of members.length ? members : ["Belum tercatat"]) {
+      project.subtasks.push({ member, task: nazTaskContentSummary(it), status: nazProgressStatusOf(it), evidenceUrl: evidence });
+    }
+  }
+  return [seed, ...[...others.values()].sort((a, b) => b.updatedAtMs - a.updatedAtMs)];
+}
+function renderMobileNazProgressTab(): string {
+  nazMigrateLegacyProposalsToAutoTasks();
+  const projects = nazProgressProjects(nazTaskList());
+  return `
+    <div class="mobile-im-header wx-mob-header naz-page-header">
+      <div class="naz-head-text"><div class="naz-page-title naz-progress-title">PROGRES NAZARICK</div><div class="naz-page-sub">Status pengerjaan PR/proyek</div></div>
+      <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
+    </div>
+    <div class="mobile-im-scroll"><div class="naz-list-wrap">
+      <div class="naz-filter-note">Progres tercatat otomatis dari penugasan Albedo/Commander dan laporan anggota. Salim-sama cukup mengecek.</div>
+      ${projects.map((p) => {
+        const done = p.subtasks.filter((x) => x.status === "selesai").length;
+        const pct = p.subtasks.length ? Math.round((done / p.subtasks.length) * 100) : 0;
+        return `<div class="naz-list-item naz-progress-item"><div class="naz-archive-main">
+          <div class="naz-archive-meta">Koordinator: ${escapeHtml(p.coordinator)} • Update terakhir: ${escapeHtml(nazFormatArchiveDate(p.updatedAtMs))}</div>
+          <div class="naz-progress-name">${escapeHtml(p.name)}</div>
+          <div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge">${done} dari ${p.subtasks.length} sub-tugas selesai</span></div>
+          <div class="naz-progress-bar" role="img" aria-label="${done} dari ${p.subtasks.length} sub-tugas selesai"><span style="width:${pct}%"></span></div>
+          <div class="naz-progress-subs">${p.subtasks.map((x) => `<div class="naz-progress-sub">
+            <div class="naz-progress-sub-main"><span class="naz-progress-member">${escapeHtml(x.member)}</span><span class="naz-progress-task">${escapeHtml(x.task)}</span>${x.evidenceUrl && /^https?:\/\//.test(x.evidenceUrl) ? `<a class="naz-task-evidence" href="${escapeHtml(x.evidenceUrl)}" target="_blank" rel="noreferrer">Bukti</a>` : ""}</div>
+            <span class="naz-task-status st-progress-${x.status}">${escapeHtml(NAZ_PROGRESS_STATUS_LABELS[x.status])}</span>
+          </div>`).join("")}</div>
+        </div></div>`;
+      }).join("")}
+    </div></div>`;
+}
 function renderMobileNazListTab(kind: "tasks" | "archive"): string {
   const isTasks = kind === "tasks";
   if (!isTasks) {
@@ -11848,7 +11947,9 @@ function render(): void {
             ? renderMobileMeTab(snapshot)
             : mobileTab === "tasks"
               ? renderMobileNazListTab("tasks")
-              : mobileTab === "archive"
+              : mobileTab === "progress"
+                ? renderMobileNazProgressTab()
+                : mobileTab === "archive"
                 ? renderMobileNazListTab("archive")
                 : renderMobileContactsTab(snapshot);
       root.innerHTML = `
@@ -11865,6 +11966,9 @@ function render(): void {
             </button>
             <button class="mobile-nav-item ${mobileTab === "tasks" ? "active" : ""}" data-mobile-tab="tasks" type="button">
               <span class="mobile-nav-icon">◆</span><span class="mobile-nav-label">TUGAS</span>
+            </button>
+            <button class="mobile-nav-item ${mobileTab === "progress" ? "active" : ""}" data-mobile-tab="progress" type="button">
+              <span class="mobile-nav-icon">◈</span><span class="mobile-nav-label">PROGRES</span>
             </button>
             <button class="mobile-nav-item ${mobileTab === "archive" ? "active" : ""}" data-mobile-tab="archive" type="button">
               <span class="mobile-nav-icon">▤${hasAppUpdate ? `<span class="update-dot" aria-hidden="true"></span>` : ""}</span><span class="mobile-nav-label">ARSIP</span>

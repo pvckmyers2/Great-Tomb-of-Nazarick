@@ -11786,3 +11786,20 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-board-refresh-btn svg{width:13px;height:13px;display:block}
 .naz-board-refresh-btn:disabled{opacity:.65;cursor:wait}
 .naz-board-refresh-btn.is-refreshing svg{animation:group-sync-spin .8s linear infinite}
+
+/* Menu PROGRES (Salim-sama 2026-12-10 00:59 WIB): kartu per PR/proyek,
+   sub-tugas per anggota + status, ringkasan selesai, tema emas/hitam */
+.wx-mobile .mobile-nav-label{font-size:10.5px!important;letter-spacing:.04em}
+.naz-progress-title{color:#D4AF37!important;letter-spacing:.1em}
+.naz-progress-item{display:block}
+.naz-progress-name{font-family:Cinzel,serif;font-size:17px;font-weight:700;letter-spacing:.05em;color:var(--naz-ivory);margin:2px 0 8px;word-break:break-word}
+.naz-progress-bar{height:8px;border-radius:999px;background:rgba(11,11,14,.6);border:1px solid rgba(201,162,39,.45);overflow:hidden;margin:0 0 10px}
+.naz-progress-bar span{display:block;height:100%;background:linear-gradient(90deg,var(--naz-gold),var(--naz-gold2));border-radius:999px}
+.naz-progress-subs{display:flex;flex-direction:column}
+.naz-progress-sub{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid rgba(201,162,39,.18)}
+.naz-progress-sub-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.naz-progress-member{font-weight:700;color:#F2D98C;font-size:14px}
+.naz-progress-task{color:var(--naz-ivory);font-size:13.5px;line-height:1.45;word-break:break-word}
+.naz-task-status.st-progress-sedang-dikerjakan{color:#9fd8ff;border-color:rgba(120,180,230,.65)}
+.naz-task-status.st-progress-menunggu-bukti{color:#ffd28c;border-color:rgba(230,180,90,.7)}
+.naz-task-status.st-progress-selesai{color:#7fe3a8;border-color:rgba(90,200,140,.65)}
