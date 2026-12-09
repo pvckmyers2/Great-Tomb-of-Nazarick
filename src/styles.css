@@ -11540,3 +11540,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg.user .group-bubble .group-pin-icon-btn{background:#FFF3D6!important;color:#4A3A08!important;border:1px solid rgba(122,94,30,.6)!important}
 .group-msg.user .group-bubble .group-pin-icon-btn *{color:#4A3A08!important}
 .group-bubble .group-pin-icon-btn svg{opacity:1!important}
+
+/* Ikon pencarian aktif: emas/ungu Nazarick, bukan hijau bawaan */
+#group-search-toggle-btn.active,#direct-search-toggle-btn.active{color:#D4AF37!important;border-color:rgba(201,162,39,.85)!important;background:rgba(42,26,58,.75)!important}
+#group-search-toggle-btn.active svg,#direct-search-toggle-btn.active svg{color:#D4AF37!important}
