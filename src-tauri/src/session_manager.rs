@@ -29088,6 +29088,21 @@ impl SessionManager {
     hop_depth: u8,
   ) -> Option<Option<String>> {
     let base_key = base_account_key(member_key);
+    // Serialisasi giliran protocol per akun (Cue sudah mengunci di dalam):
+    // giliran relay dan pesan baru ke akun yang sama tidak berjalan bersamaan.
+    let _protocol_turn_guard = if member_key.provider_id.is_cue() {
+      None
+    } else {
+      let lock = {
+        let mut locks = self.cue_account_turn_locks.lock().unwrap();
+        Arc::clone(
+          locks
+            .entry(format!("{}:{}", member_key.provider_id.as_str(), base_key.uuid))
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
+      };
+      Some(lock.lock_owned().await)
+    };
     let (enabled, proxy_url, timezone, entry_url, bound_thread_url) = {
       let locked = self.inner.lock().await;
       let Some(acc) = Self::find_group_member_account_locked(&locked, member_key) else {
@@ -29098,6 +29113,26 @@ impl SessionManager {
         && !member_key.provider_id.is_cue()
         && !member_key.provider_id.is_xiaodou()
       {
+        #[cfg(not(desktop))]
+        {
+          drop(locked);
+          self
+            .update_group_message_state(
+              app,
+              group_id,
+              msg_id,
+              GroupReplyStatus::Error,
+              None,
+              Some(Some(
+                "Protocol direct belum aktif untuk akun ini. Aktifkan protocol direct di pengaturan, lalu coba lagi."
+                  .to_string(),
+              )),
+              true,
+            )
+            .await;
+          return Some(None);
+        }
+        #[cfg(desktop)]
         return None;
       }
       let Some(spec) = resolve_provider(&member_key.provider_id) else {
@@ -29234,6 +29269,25 @@ impl SessionManager {
           .await;
         return Some(None);
       }
+      #[cfg(not(desktop))]
+      {
+        self
+          .update_group_message_state(
+            app,
+            group_id,
+            msg_id,
+            GroupReplyStatus::NeedsAuth,
+            None,
+            Some(Some(
+              "Sesi login akun ini tidak terbaca di perangkat. Login ulang akunnya, lalu coba lagi."
+                .to_string(),
+            )),
+            true,
+          )
+          .await;
+        return Some(None);
+      }
+      #[cfg(desktop)]
       return None;
     }
 
@@ -29535,18 +29589,38 @@ impl SessionManager {
             .await;
           return Some(None);
         }
-        self
-          .update_group_message_state(
-            app,
-            group_id,
-            msg_id,
-            GroupReplyStatus::Queued,
-            None,
-            Some(None),
-            false,
-          )
-          .await;
-        None
+        #[cfg(not(desktop))]
+        {
+          self
+            .update_group_message_state(
+              app,
+              group_id,
+              msg_id,
+              GroupReplyStatus::Error,
+              None,
+              Some(Some(format!(
+                "Balasan protocol direct gagal di perangkat ini: {reason}"
+              ))),
+              true,
+            )
+            .await;
+          return Some(None);
+        }
+        #[cfg(desktop)]
+        {
+          self
+            .update_group_message_state(
+              app,
+              group_id,
+              msg_id,
+              GroupReplyStatus::Queued,
+              None,
+              Some(None),
+              false,
+            )
+            .await;
+          None
+        }
       }
     }
   }
