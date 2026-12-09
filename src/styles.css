@@ -11758,3 +11758,10 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-reply-banner{display:flex;align-items:center;gap:8px;margin:6px 10px 0;padding:7px 10px;border:1px solid rgba(201,162,39,.65);border-radius:10px;background:rgba(42,26,58,.85);color:#F5F1E6;font-size:12.5px}
 .naz-reply-banner span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .naz-reply-cancel{flex:none;width:26px;height:26px;border-radius:999px;border:1px solid rgba(201,162,39,.65);background:transparent;color:#F2D98C;font-size:16px;line-height:1;cursor:pointer}
+
+/* Emblem Nazarick: header kecil di kiri, splash besar di tengah */
+.naz-seal{background:#0B0B0E!important;overflow:hidden}
+.naz-emblem-img{width:82%;height:82%;object-fit:contain;display:block}
+.naz-home-title{font-size:17px!important;letter-spacing:.14em!important;white-space:nowrap}
+.wx-rail-brand{background:#0B0B0E}
+.wx-rail-brand-img{object-fit:contain;padding:3px;box-sizing:border-box}

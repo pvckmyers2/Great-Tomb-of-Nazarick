@@ -2589,7 +2589,7 @@ async function openCommunityModal(force = false): Promise<void> {
 }
 
 function renderAppLogoSvg(className: string): string {
-  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="Great Tomb of Nazarick" role="img"><rect x="18" y="18" width="476" height="476" rx="92" fill="#07060E" stroke="#C9A227" stroke-width="10"/><circle cx="256" cy="226" r="140" fill="none" stroke="#D8B240" stroke-width="14"/><circle cx="256" cy="226" r="110" fill="none" stroke="#7A54B4" stroke-width="5"/><path d="M256 132 L330 226 H182 Z" fill="none" stroke="#F5F0E1" stroke-width="10"/><path d="M196 238 V330 M236 238 V330 M276 238 V330 M316 238 V330" stroke="#D8B240" stroke-width="11"/><path d="M172 342 H340" stroke="#F5F0E1" stroke-width="12"/><polygon points="256,176 282,210 256,248 230,210" fill="#7A54B4" stroke="#F5F0E1" stroke-width="4"/></svg>`;
+  return `<img class="${className}" src="/logos/nazarick-emblem.png" alt="Emblem Nazarick" />`;
 }
 
 function normalizeCloudProviderUi(provider?: CloudSyncProvider | null): "self_hosted" | "webdav" {
@@ -8325,8 +8325,8 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header naz-home-header">
-      <div class="naz-seal naz-seal-sm" aria-hidden="true">★</div>
-      <div class="naz-head-text"><div class="mobile-im-title naz-home-title">NAZARICK</div><div class="naz-page-sub">Meja Dewan</div></div>
+      <div class="naz-seal naz-seal-sm" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
+      <div class="naz-head-text"><div class="mobile-im-title naz-home-title">DEWAN NAZARICK</div><div class="naz-page-sub">Meja Dewan</div></div>
       <div class="mobile-im-header-actions">
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
       </div>
@@ -8381,7 +8381,7 @@ function renderNazAlbedoBoard(state: ManagerSnapshot): string {
   return `
     <section class="naz-board" aria-label="Papan Status Albedo">
       <div class="naz-board-head">
-        <div class="naz-seal naz-seal-sm" aria-hidden="true">★</div>
+        <div class="naz-seal naz-seal-sm" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
         <div class="naz-head-text"><div class="naz-board-title">PAPAN STATUS ALBEDO</div><div class="naz-page-sub">Koordinator Dewan • status dari data app ini</div></div>
       </div>
       ${groupSection("Dewan Nazarick", "Dewan Nazarick")}
@@ -9263,7 +9263,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       : all;
     return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
-      <div class="naz-seal" aria-hidden="true">★</div>
+      <div class="naz-seal" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
       <div class="naz-head-text"><div class="mobile-im-title naz-page-title">ARSIP KEPUTUSAN TITUS</div><div class="naz-page-sub">Ashurbanipal • Keputusan Dewan di perangkat ini</div></div>
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
@@ -9297,7 +9297,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
     `<div class="naz-task-field"><span class="naz-task-field-label">${label}</span><span class="naz-task-field-value">${value}</span></div>`;
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
-      <div class="naz-seal" aria-hidden="true">★</div>
+      <div class="naz-seal" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
       <div class="naz-head-text"><div class="mobile-im-title naz-page-title">TUGAS</div><div class="naz-page-sub">Koordinator: Albedo • Salim-sama cukup mengecek</div></div>
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
@@ -11679,7 +11679,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
       <div class="wx-mob-group-top-row">
         <div class="wx-mob-group-left">
           <button id="mobile-group-back-btn" class="ghost-icon-btn mobile-chat-back-btn" type="button" title="${tHtml("返回消息列表")}">←</button>
-          <div class="naz-seal" aria-hidden="true">★</div>
+          <div class="naz-seal" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
           <div class="naz-group-head-text"><h2 class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name.toUpperCase())}</h2>
           <div class="naz-group-sub">● ${activeGroup.name === "Pleiades" ? "Di bawah Sebas Tian" : "Meja Dewan"} • ${activeGroup.members.length} anggota</div></div>
         </div>

@@ -7,6 +7,16 @@
     <title>Great Tomb of Nazarick</title>
   </head>
   <body>
+    <div id="naz-splash" aria-hidden="true">
+      <img src="/logos/nazarick-emblem.png" alt="" />
+      <div>DEWAN NAZARICK</div>
+    </div>
+    <style>
+      #naz-splash{position:fixed;inset:0;z-index:9999;background:#0B0B0E;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;pointer-events:none;animation:naz-splash-out 1.8s ease forwards}
+      #naz-splash img{height:min(46vh,340px);width:auto;object-fit:contain}
+      #naz-splash div{color:#D4AF37;font-family:Cinzel,Georgia,serif;letter-spacing:.28em;font-size:18px;text-indent:.28em}
+      @keyframes naz-splash-out{0%,62%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+    </style>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
