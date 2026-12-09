@@ -10690,8 +10690,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                       <div class="group-save-ctx-wrap">
                         <button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button>
                         <button class="group-pin-icon-btn naz-copy-btn" data-archive-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Simpan ke Arsip Titus" aria-label="Simpan ke Arsip Titus" type="button"><span>${nazArchivedKeys.has(`${activeGroup.id}:${msg.id}`) ? (nazArchivedKeys.get(`${activeGroup.id}:${msg.id}`) ? "Terarsip otomatis" : "Terarsip") : "Arsip"}</span></button>
-                        <button class="group-pin-icon-btn" data-save-note-group-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("存到笔记本")}" aria-label="${tHtml("存到笔记本")}" type="button">${ICON_NOTEBOOK_SM}</button>
-                        <button class="group-pin-icon-btn" data-pin-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("沉淀到共享上下文")}" aria-label="${tHtml("沉淀到共享上下文")}" type="button">${ICON_PIN}</button>
                       </div>
                     </div>
                   </div>
@@ -10763,11 +10761,9 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             const syncBtnHtml = canSyncReply
               ? `<button class="group-pin-icon-btn ${isSyncing ? "is-spinning" : ""}" data-sync-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("同步最新回复（不重发）")}" aria-label="${tHtml("同步最新回复")}" type="button" ${isSyncing ? "disabled" : ""}>${ICON_REFRESH}</button>`
               : "";
-            const pinBtnHtml = msg.content.trim()
-              ? `<button class="group-pin-icon-btn" data-pin-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("沉淀到共享上下文")}" aria-label="${tHtml("沉淀到共享上下文")}" type="button">${ICON_PIN}</button>`
-              : "";
+            const pinBtnHtml = "";
             const copyBtnHtml = msg.content.trim()
-              ? `<button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button><button class="group-pin-icon-btn naz-copy-btn" data-archive-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Simpan ke Arsip Titus" aria-label="Simpan ke Arsip Titus" type="button"><span>${nazArchivedKeys.has(`${activeGroup.id}:${msg.id}`) ? (nazArchivedKeys.get(`${activeGroup.id}:${msg.id}`) ? "Terarsip otomatis" : "Terarsip") : "Arsip"}</span></button><button class="group-pin-icon-btn" data-save-note-group-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("存到笔记本")}" aria-label="${tHtml("存到笔记本")}" type="button">${ICON_NOTEBOOK_SM}</button>`
+              ? `<button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button><button class="group-pin-icon-btn naz-copy-btn" data-archive-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Simpan ke Arsip Titus" aria-label="Simpan ke Arsip Titus" type="button"><span>${nazArchivedKeys.has(`${activeGroup.id}:${msg.id}`) ? (nazArchivedKeys.get(`${activeGroup.id}:${msg.id}`) ? "Terarsip otomatis" : "Terarsip") : "Arsip"}</span></button>`
               : "";
             const pinHoverAction =
               syncBtnHtml || pinBtnHtml || copyBtnHtml
