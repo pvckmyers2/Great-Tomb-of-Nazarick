@@ -11669,3 +11669,12 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 
 /* Indikator berpikir ringkas: satu baris kecil, bukan bubble per anggota */
 .naz-thinking-line{padding:4px 14px 10px;font-size:11.5px;line-height:1.45;color:#cbbd93;font-style:italic;overflow-wrap:break-word}
+
+/* Kotak teks fleksibel seperti Muse: membesar mengikuti ketikan sampai
+   sekitar 6 baris, lalu scroll di dalam kotak. Tombol kiri (+ lampiran,
+   petir templat, buku catatan) dirapikan agar kotak lebih lebar. */
+.group-composer textarea.group-chat-input{border-radius:22px!important;resize:none;overflow-y:auto;max-height:160px;min-width:0}
+.mobile-shell .group-input-row{gap:6px}
+.mobile-shell .direct-attach-btn{width:32px;height:32px;flex:0 0 32px}
+.mobile-shell .group-chat-input{flex:1 1 auto;min-height:42px;max-height:160px;line-height:1.4;padding:10px 14px}
+.mobile-shell .group-send-btn{flex:0 0 auto}

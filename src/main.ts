@@ -13165,6 +13165,14 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   };
 
+  // Kotak teks fleksibel seperti Muse: membesar mengikuti isi sampai
+  // beberapa baris, sesudah itu scroll di dalam kotak (max-height CSS).
+  const autoGrowChatInput = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
   const bindSlashTemplateMenu = (
     inputEl: HTMLTextAreaElement | null,
     menuEl: HTMLElement | null,
@@ -13192,6 +13200,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const val = inputEl.value;
       const nextVal = val.slice(0, activeStart) + picked.content + val.slice(cursor);
       inputEl.value = nextVal;
+      autoGrowChatInput(inputEl);
       onDraftChange(nextVal);
       const nextCursor = activeStart + picked.content.length;
       inputEl.setSelectionRange(nextCursor, nextCursor);
@@ -13469,6 +13478,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const inserted = `@${picked.insert} `;
       const nextVal = val.slice(0, activeMentionStart) + inserted + val.slice(cursor);
       groupInputEl.value = nextVal;
+      autoGrowChatInput(groupInputEl);
       groupDrafts[activeGid] = nextVal;
       const nextCursor = activeMentionStart + inserted.length;
       groupInputEl.setSelectionRange(nextCursor, nextCursor);
@@ -13554,7 +13564,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       }
     );
 
+    autoGrowChatInput(groupInputEl);
     groupInputEl.addEventListener("input", () => {
+      autoGrowChatInput(groupInputEl);
       groupDrafts[activeGid] = groupInputEl.value;
       syncInlineMentionAutoExclusion();
       updateComposerHint();
@@ -16074,7 +16086,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       }
     };
 
+    autoGrowChatInput(cueDirectInput);
     cueDirectInput?.addEventListener("input", () => {
+      autoGrowChatInput(cueDirectInput);
       cueDirectDrafts[activeDraftKey] = cueDirectInput.value;
     });
     cueDirectInput?.addEventListener("dragover", (e) => {
