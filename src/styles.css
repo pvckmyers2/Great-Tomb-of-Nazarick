@@ -11499,3 +11499,11 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-list-item{display:flex;justify-content:space-between;gap:10px;background:rgba(42,26,58,.55);border:1px solid rgba(201,162,39,.35);color:var(--naz-ivory);border-radius:14px;padding:12px 14px;margin-bottom:10px}
 .naz-list-item button{background:none;border:none;color:var(--naz-gold2)}
 .naz-empty{color:#9a927f;text-align:center;padding:28px 0}
+
+/* Sisa UI room: bubble Salim-sama emas, chip Otomatis emas/ungu, tombol Salin terlihat */
+.wx-mobile .group-msg.user .group-bubble,.group-msg.user .group-bubble{background:linear-gradient(180deg,#D4AF37,#C9A227)!important;color:#1c1910!important;border:1px solid #EED88A!important;border-radius:18px!important}
+.wx-mobile .group-msg.user .group-bubble *,.group-msg.user .group-bubble *{color:#1c1910!important}
+.chat-user-avatar{background:linear-gradient(135deg,#D4AF37,#2A1A3A)!important;color:#F5F1E6!important}
+.target-auto-chip,.target-auto-chip.active,:root[data-theme="dark"] .target-auto-chip,:root[data-theme="dark"] .target-auto-chip.active{background:rgba(42,26,58,.75)!important;color:#D4AF37!important;border:1px dashed rgba(201,162,39,.75)!important;font-weight:700}
+.group-save-ctx-wrap{opacity:1!important;pointer-events:auto!important;transform:none!important;position:static!important;justify-content:flex-end;margin-top:6px}
+.naz-copy-btn{display:inline-flex!important;align-items:center;gap:4px;min-height:32px;padding:5px 10px!important;border-radius:999px!important;border:1px solid rgba(201,162,39,.55)!important;background:rgba(11,11,14,.28)!important;font-size:12px;font-weight:700;cursor:pointer}

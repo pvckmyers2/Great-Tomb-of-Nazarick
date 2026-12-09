@@ -8580,19 +8580,30 @@ type DirectShellConfig = {
 
 async function copyTextWithFlash(text: string, btn: HTMLElement | null, doneLabel = t("已复制")): Promise<void> {
   if (!text) return;
+  let copied = false;
   try {
     await navigator.clipboard.writeText(text);
-    if (btn) {
-      const prev = btn.textContent;
-      btn.textContent = doneLabel;
-      setTimeout(() => {
-        if (btn.isConnected && prev !== null) {
-          btn.textContent = prev;
-        }
-      }, 1200);
-    }
+    copied = true;
   } catch {
-    // ignore clipboard failures in restricted views
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand("copy");
+      ta.remove();
+    } catch {
+      copied = false;
+    }
+  }
+  if (copied && btn) {
+    const prev = btn.innerHTML;
+    btn.textContent = doneLabel;
+    setTimeout(() => {
+      if (btn.isConnected) btn.innerHTML = prev;
+    }, 1400);
   }
 }
 
@@ -10399,7 +10410,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                       ${userTextHtml}
                       ${userMediaHtml}
                       <div class="group-save-ctx-wrap">
-                        <button class="group-pin-icon-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}</button>
+                        <button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button>
                         <button class="group-pin-icon-btn" data-save-note-group-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("存到笔记本")}" aria-label="${tHtml("存到笔记本")}" type="button">${ICON_NOTEBOOK_SM}</button>
                         <button class="group-pin-icon-btn" data-pin-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("沉淀到共享上下文")}" aria-label="${tHtml("沉淀到共享上下文")}" type="button">${ICON_PIN}</button>
                       </div>
@@ -10433,7 +10444,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                           ? `<span class="group-status-pill err">${tHtml("发送受阻")}</span>`
                           : "";
             const stagePill = msg.stageLabel
-              ? `<span class="group-stage-pill">${escapeHtml(msg.stageLabel)}</span>`
+              ? `<span class="group-stage-pill">${escapeHtml(t(msg.stageLabel))}</span>`
               : "";
 
             const mediaItems = msg.media ?? [];
@@ -10477,7 +10488,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               ? `<button class="group-pin-icon-btn" data-pin-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("沉淀到共享上下文")}" aria-label="${tHtml("沉淀到共享上下文")}" type="button">${ICON_PIN}</button>`
               : "";
             const copyBtnHtml = msg.content.trim()
-              ? `<button class="group-pin-icon-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}</button><button class="group-pin-icon-btn" data-save-note-group-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("存到笔记本")}" aria-label="${tHtml("存到笔记本")}" type="button">${ICON_NOTEBOOK_SM}</button>`
+              ? `<button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button><button class="group-pin-icon-btn" data-save-note-group-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("存到笔记本")}" aria-label="${tHtml("存到笔记本")}" type="button">${ICON_NOTEBOOK_SM}</button>`
               : "";
             const pinHoverAction =
               syncBtnHtml || pinBtnHtml || copyBtnHtml
@@ -10684,6 +10695,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <div class="naz-group-sub">● Meja Dewan • ${escapeHtml(activeGroup.members.map((m) => resolveMemberMeta(state, m).alias).join(", "))} online</div></div>
         </div>
         <div class="wx-mob-group-right">
+          <button id="group-copy-all-btn" class="wx-hdr-btn icon-only" type="button" title="${tHtml("复制全部对话")}" aria-label="${tHtml("复制全部对话")}">${ICON_COPY}</button>
           <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
           <button id="mobile-group-tools-toggle-btn" class="wx-hdr-btn icon-only ${mobileGroupToolsOpen ? "active" : ""}" type="button" title="${tHtml("群成员与工具")}">${ICON_MORE_DOTS}</button>
         </div>
@@ -12148,6 +12160,18 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     );
   });
 
+  document.querySelector<HTMLButtonElement>("#group-copy-all-btn")?.addEventListener("click", (ev) => {
+    const activeGroup = state.activeGroupId
+      ? state.groupChats.find((g) => g.id === state.activeGroupId)
+      : undefined;
+    if (!activeGroup || activeGroup.messages.length === 0) return;
+    const text = activeGroup.messages
+      .filter((m) => m.content.trim())
+      .map((m) => `${m.role === "user" ? "Salim-sama" : resolveGroupMessageSenderName(state, m)}: ${m.content.trim()}`)
+      .join("\n\n");
+    void copyTextWithFlash(text, ev.currentTarget as HTMLElement);
+  });
+
   document.querySelectorAll<HTMLButtonElement>("[data-copy-group-msg-id]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const mid = btn.dataset.copyGroupMsgId;
@@ -12156,7 +12180,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         : undefined;
       const msg = activeGroup?.messages.find((m) => m.id === mid);
       if (msg?.content) {
-        void copyTextWithFlash(msg.content, null);
+        void copyTextWithFlash(msg.content, btn);
       }
     });
   });
