@@ -10805,6 +10805,39 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
       )
     : activeGroup.messages;
 
+  // Indikator berpikir ringkas: anggota yang jawabannya belum berisi apa pun
+  // tidak dibuatkan bubble; namanya dikumpulkan dalam satu baris kecil.
+  // Bubble baru muncul saat isi jawaban mulai ada.
+  const nazPendingEmpty = (msg: GroupChatMessage) =>
+    msg.role !== "user" &&
+    (msg.status === "queued" || msg.status === "sending" || msg.status === "streaming") &&
+    !msg.content.trim() &&
+    !(msg.media?.length) &&
+    !(msg.noteActions?.length) &&
+    !msg.pendingApproval &&
+    !msg.error;
+  const nazPendingNames = (statuses: string[]) => [
+    ...new Set(
+      visibleGroupMessages
+        .filter((m) => nazPendingEmpty(m) && statuses.includes(m.status ?? ""))
+        .map((m) => resolveGroupMessageSenderName(state, m))
+        .filter(Boolean)
+    ),
+  ];
+  const nazThinkingNames = nazPendingNames(["sending", "streaming"]);
+  const nazQueuedNames = nazPendingNames(["queued"]);
+  const nazThinkingParts = [
+    nazThinkingNames.length
+      ? `Berpikir: ${nazThinkingNames.map(escapeHtml).join(", ")}…`
+      : "",
+    nazQueuedNames.length
+      ? `Menunggu giliran: ${nazQueuedNames.map(escapeHtml).join(", ")}`
+      : "",
+  ].filter(Boolean);
+  const nazThinkingLineHtml = nazThinkingParts.length
+    ? `<div class="naz-thinking-line" aria-live="polite">${nazThinkingParts.join(" · ")}</div>`
+    : "";
+
   nazAutoArchiveGroupMessages(activeGroup.id, activeGroup.name, activeGroup.messages, (m) => resolveGroupMessageSenderName(state, m));
   nazAutoTaskGroupMessages(activeGroup.id, activeGroup.name, activeGroup.messages, (m) => resolveGroupMessageSenderName(state, m));
   const nazArchivedKeys = nazArchivedMsgKeys();
@@ -10831,6 +10864,9 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             const timeDividerHtml = showTimeDivider
               ? `<div class="chat-time-divider"><span>${escapeHtml(formatChatDividerTime(msg.createdAtMs))}</span></div>`
               : "";
+            if (nazPendingEmpty(msg)) {
+              return "";
+            }
             if (msg.role === "user") {
               const targetSummary =
                 !msg.content.includes("@") &&
@@ -11027,7 +11063,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               </div>
             `;
           })
-          .join("");
+          .join("") + nazThinkingLineHtml;
 
   const isMobile = isMobilePlatform(state.platform);
   const selectedTargetLabel =

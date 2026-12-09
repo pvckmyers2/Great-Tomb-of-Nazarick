@@ -11666,3 +11666,6 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 /* Posisi baca chat stabil: jangan biarkan browser menggeser sendiri,
    scroll sentuh bebas tanpa tertahan rantai scroll luar */
 .group-messages{overflow-anchor:none;overscroll-behavior:contain;touch-action:pan-y;scroll-behavior:auto}
+
+/* Indikator berpikir ringkas: satu baris kecil, bukan bubble per anggota */
+.naz-thinking-line{padding:4px 14px 10px;font-size:11.5px;line-height:1.45;color:#cbbd93;font-style:italic;overflow-wrap:break-word}
