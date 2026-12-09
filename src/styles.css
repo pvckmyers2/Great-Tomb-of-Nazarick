@@ -11719,3 +11719,22 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-bubble .naz-copy-btn svg{width:15px;height:15px;display:block}
 .naz-copy-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0!important;border-radius:999px}
 .naz-copy-icon-btn svg{width:14px;height:14px;display:block}
+
+/* Composer satu set warna + font ketik biasa seperti Muse (perintah
+   Salim-sama 20:33 WIB): tombol lampiran +, kotak teks, dan tombol enter
+   desain 4 memakai latar ungu gelap dan border emas yang sama persis;
+   teks ketik dan placeholder sans-serif sistem 16px, bukan serif. */
+.group-composer .direct-attach-btn,
+.group-composer textarea.group-chat-input,
+.group-composer .group-send-btn.naz-send-icon{background:#17142a!important;border:1px solid #C9A227!important}
+.group-composer .direct-attach-btn{color:#D4AF37!important}
+.group-composer .group-send-btn.naz-send-icon{color:#D4AF37!important}
+.group-composer .group-send-btn.naz-send-icon:hover:not(:disabled){background:#17142a!important}
+.group-composer textarea.group-chat-input{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif!important;font-size:16px!important;line-height:1.4!important}
+.group-composer textarea.group-chat-input::placeholder{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif!important;font-size:16px!important;line-height:1.4!important}
+
+/* Filter TUGAS ringkas: tertutup secara bawaan, satu baris tombol Filter
+   + ringkasan pilihan aktif agar kartu langsung terlihat dan lega */
+.naz-filter-toggle{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:11px 14px;margin-bottom:14px;border-radius:999px;border:1px solid rgba(201,162,39,.55);background:rgba(42,26,58,.55);color:#D4AF37;font-size:14px;font-weight:700;cursor:pointer;text-align:left}
+.naz-filter-summary{flex:1;min-width:0;color:var(--naz-ivory);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.naz-filter-panel{margin-bottom:16px}

@@ -1532,6 +1532,7 @@ let nazArchiveQuery = "";
 let nazTaskStatusFilter = "semua";
 let nazTaskMemberFilter = "semua";
 let nazTaskMaidFilter = "semua";
+let nazTaskFilterOpen = false;
 let mobileMessagesQuery = "";
 let mobileGroupToolsOpen = false;
 const MOBILE_COLLAPSED_GROUPS_KEY = "maam.mobile.collapsedGroups";
@@ -8908,6 +8909,8 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
+      <button class="naz-filter-toggle" id="naz-task-filter-toggle" type="button" aria-expanded="${nazTaskFilterOpen}"><span>Filter</span><span class="naz-filter-summary">${escapeHtml([nazTaskStatusFilter !== "semua" ? NAZ_TASK_STATUS_LABELS[nazTaskStatusFilter as keyof typeof NAZ_TASK_STATUS_LABELS] ?? nazTaskStatusFilter : "", nazTaskMemberFilter !== "semua" ? nazTaskMemberFilter : "", nazTaskMaidFilter !== "semua" ? nazTaskMaidFilter : ""].filter(Boolean).join(" • ") || "Semua tugas")}</span><span aria-hidden="true">${nazTaskFilterOpen ? "▴" : "▾"}</span></button>
+      ${nazTaskFilterOpen ? `<div class="naz-filter-panel">
       <div class="naz-filter-label">Status</div>
       <div class="naz-filter-row">${chip("status", "semua", "Semua", nazTaskStatusFilter === "semua")}${NAZ_TASK_STATUSES.map((st) => chip("status", st, NAZ_TASK_STATUS_LABELS[st], nazTaskStatusFilter === st)).join("")}</div>
       <div class="naz-filter-label">Anggota</div>
@@ -8915,6 +8918,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       <div class="naz-filter-label">Maid</div>
       <div class="naz-filter-row">${chip("maid", "semua", "Semua maid", nazTaskMaidFilter === "semua")}${NAZ_TASK_MAIDS.map((name) => chip("maid", name, name, nazTaskMaidFilter === name)).join("")}</div>
       <div class="naz-filter-note">Filter maid hanya menyaring tugas; tidak menandai maid aktif.</div>
+      </div>` : ""}
       ${items.length ? items.map((it) => {
         const status = nazTaskStatus(it);
         const title = nazTaskTitle(it);
@@ -8927,7 +8931,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
           ${field("Tautan bukti", it.evidenceUrl ? `<a class="naz-task-evidence" href="${escapeHtml(it.evidenceUrl)}" target="_blank" rel="noopener noreferrer">Buka bukti</a>` : "Belum tercatat")}
         </div>
         ${it.text.trim() !== title ? `<div class="naz-task-detail">${escapeHtml(it.text)}</div>` : ""}
-        <div class="naz-task-foot"><span class="naz-task-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(it.source)}` : ""}${it.auto ? " • Otomatis" : ""}</span><button class="naz-archive-btn naz-archive-del naz-task-del" data-naz-del="tasks:${escapeHtml(it.id)}" type="button" aria-label="Hapus">✕</button></div>
+        <div class="naz-task-foot"><span class="naz-task-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(it.source)}` : ""}${it.auto ? " • Otomatis" : ""}</span></div>
       </div>`;
       }).join("") : `<div class="naz-empty">${all.length ? "Tidak ada tugas yang cocok dengan filter." : "Belum ada tugas tercatat."}</div>`}
     </div></div>`;
@@ -11927,14 +11931,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       render();
     });
   });
-  document.querySelectorAll<HTMLElement>("[data-naz-del]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const taskId = (btn.dataset.nazDel ?? "").slice("tasks:".length);
-      const delEntry = nazTaskList().find((e) => e.id === taskId);
-      if (delEntry?.msgKey) nazMarkTaskSeen(delEntry.msgKey);
-      nazSaveTasks(nazTaskList().filter((e) => e.id !== taskId));
-      render();
-    });
+  document.querySelector("#naz-task-filter-toggle")?.addEventListener("click", () => {
+    nazTaskFilterOpen = !nazTaskFilterOpen;
+    rerenderPreservingScroll();
   });
   document.querySelectorAll<HTMLElement>("[data-naz-task-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
