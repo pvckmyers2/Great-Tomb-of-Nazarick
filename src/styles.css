@@ -11470,7 +11470,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .wx-mobile .mobile-nav-item{color:#b8b0a0!important;font-family:Cinzel,serif;letter-spacing:.08em}
 .wx-mobile .mobile-nav-item.active{color:var(--naz-gold2)!important;background:rgba(42,26,58,.65)!important;border-radius:14px}
 .wx-mobile .mobile-nav-label{font-size:11px!important}
-.wx-filter-pill.active,.wx-chat-filter .active{background:var(--naz-gold)!important;color:#1c1910!important;border-color:var(--naz-gold)!important}
+.wx-chat-filter-pill.active,.wx-chat-filter-bar.is-mobile .wx-chat-filter-pill.active{background:linear-gradient(180deg,var(--naz-gold2),var(--naz-gold))!important;color:#1c1910!important;border-color:var(--naz-gold)!important;font-weight:700}
 .wx-brand-tag.group{background:rgba(201,162,39,.18)!important;color:var(--naz-gold2)!important}
 .me-cell-icon{color:var(--naz-gold2)!important}
 #open-custom-provider-btn,#manage-external-agents-btn,#proxy-pool-btn,#community-btn,#sponsor-btn{display:none!important}
