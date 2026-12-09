@@ -8129,8 +8129,9 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       : `<div class="im-chat-list wx-mob-chat-list">${entries.map((e) => e.html).join("")}${mobHitsHtml}</div>`;
 
   return `
-    <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${tHtml("Nazarick")}</div>
+    <div class="mobile-im-header wx-mob-header naz-home-header">
+      <div class="naz-seal naz-seal-sm" aria-hidden="true">★</div>
+      <div class="naz-head-text"><div class="mobile-im-title naz-home-title">NAZARICK</div><div class="naz-page-sub">Meja Dewan</div></div>
       <div class="mobile-im-header-actions">
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
       </div>
@@ -8353,17 +8354,17 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
   const isTasks = kind === "tasks";
   const items = nazLocalList(isTasks ? "nazarick_tasks" : "nazarick_archive");
   const title = isTasks ? "TUGAS" : "ARSIP";
-  const sub = isTasks ? "Tugas Dewan yang Anda catat di perangkat ini" : "Keputusan Dewan yang Anda arsipkan di perangkat ini";
+  const sub = isTasks ? "Tugas Dewan di perangkat ini" : "Keputusan Dewan di perangkat ini";
   const empty = isTasks ? "Belum ada tugas tercatat." : "Belum ada keputusan terarsip.";
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
       <div class="naz-seal" aria-hidden="true">★</div>
-      <div><div class="mobile-im-title naz-page-title">${title}</div><div class="naz-page-sub">${sub}</div></div>
+      <div class="naz-head-text"><div class="mobile-im-title naz-page-title">${title}</div><div class="naz-page-sub">${sub}</div></div>
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
       <div class="naz-add-row">
-        <input id="naz-${kind}-input" class="naz-add-input" type="text" placeholder="${isTasks ? "Tulis tugas baru…" : "Tulis keputusan untuk diarsipkan…"}" />
+        <input id="naz-${kind}-input" class="naz-add-input" type="text" placeholder="${isTasks ? "Tulis tugas baru…" : "Tulis keputusan…"}" />
         <button class="naz-add-btn" data-naz-add="${kind}" type="button">Tambah</button>
       </div>
       ${items.length ? items.map((it, i) => `<div class="naz-list-item"><span>${escapeHtml(it)}</span><button data-naz-del="${kind}:${i}" type="button" aria-label="Hapus">✕</button></div>`).join("") : `<div class="naz-empty">${empty}</div>`}
