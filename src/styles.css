@@ -11612,3 +11612,14 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg.member-entoma .group-msg-name{color:#C9A8FF;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
 .group-msg.member-entoma .group-bubble .group-pin-icon-btn{background:#40306B!important;color:#FFE9A8!important;border:1px solid rgba(212,175,55,.55)!important}
 .group-msg.member-entoma .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}
+
+/* Arsip Keputusan Titus (Ashurbanipal): cari, tanggal, Salin/Hapus */
+.naz-clear-btn{background:rgba(42,26,58,.75)!important;color:#D4AF37!important;border:1px solid rgba(201,162,39,.6)!important}
+.naz-archive-count{color:#cbbd93;font-size:13px;margin:0 2px 12px}
+.naz-archive-item{align-items:flex-start}
+.naz-archive-main{flex:1;min-width:0}
+.naz-archive-meta{color:#D4AF37;font-size:12px;font-weight:700;letter-spacing:.02em;margin-bottom:5px}
+.naz-archive-text{color:var(--naz-ivory);font-size:15px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.naz-archive-actions{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
+.naz-archive-btn{min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid rgba(201,162,39,.65)!important;background:rgba(11,11,14,.35)!important;color:#F2D98C!important;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.naz-archive-del{color:#F0B8B8!important;border-color:rgba(220,140,140,.55)!important}

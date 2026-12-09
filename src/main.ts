@@ -1528,6 +1528,7 @@ type MobileTab = "messages" | "contacts" | "tasks" | "archive" | "me";
 let mobileTab: MobileTab = "messages";
 let mobileQuickMenuOpen = false;
 let mobileContactQuery = "";
+let nazArchiveQuery = "";
 let mobileMessagesQuery = "";
 let mobileGroupToolsOpen = false;
 const MOBILE_COLLAPSED_GROUPS_KEY = "maam.mobile.collapsedGroups";
@@ -8377,24 +8378,90 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
 function nazLocalList(key: string): string[] {
   try { const v = JSON.parse(localStorage.getItem(key) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
 }
+type NazArchiveEntry = { id: string; text: string; createdAtMs: number; source?: string };
+function nazArchiveList(): NazArchiveEntry[] {
+  try {
+    const v = JSON.parse(localStorage.getItem("nazarick_archive") ?? "[]");
+    if (!Array.isArray(v)) return [];
+    const out: NazArchiveEntry[] = [];
+    v.forEach((x, i) => {
+      if (typeof x === "string" && x.trim()) {
+        // Data lama ARSIP berupa teks polos: tetap terbaca sebagai entri tanpa tanggal.
+        out.push({ id: `lama-${i}`, text: x, createdAtMs: 0 });
+      } else if (x && typeof x === "object" && typeof x.text === "string" && x.text.trim()) {
+        out.push({
+          id: typeof x.id === "string" && x.id ? x.id : `arsip-${i}`,
+          text: x.text,
+          createdAtMs: typeof x.createdAtMs === "number" ? x.createdAtMs : 0,
+          source: typeof x.source === "string" && x.source ? x.source : undefined,
+        });
+      }
+    });
+    return out;
+  } catch { return []; }
+}
+function nazSaveArchive(entries: NazArchiveEntry[]): void {
+  try { localStorage.setItem("nazarick_archive", JSON.stringify(entries)); } catch {}
+}
+function nazAddArchive(text: string, source?: string, createdAtMs?: number): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  const entries = nazArchiveList();
+  entries.unshift({
+    id: `arsip-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    text: clean,
+    createdAtMs: createdAtMs && createdAtMs > 0 ? createdAtMs : Date.now(),
+    source: source?.trim() || undefined,
+  });
+  nazSaveArchive(entries);
+  return true;
+}
+function nazFormatArchiveDate(ms: number): string {
+  if (!ms) return "Tanggal tidak tercatat";
+  try {
+    return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
+  } catch { return new Date(ms).toLocaleString(); }
+}
 function renderMobileNazListTab(kind: "tasks" | "archive"): string {
   const isTasks = kind === "tasks";
-  const items = nazLocalList(isTasks ? "nazarick_tasks" : "nazarick_archive");
-  const title = isTasks ? "TUGAS" : "ARSIP";
-  const sub = isTasks ? "Tugas Dewan di perangkat ini" : "Keputusan Dewan di perangkat ini";
-  const empty = isTasks ? "Belum ada tugas tercatat." : "Belum ada keputusan terarsip.";
-  return `
+  if (!isTasks) {
+    const all = nazArchiveList();
+    const q = nazArchiveQuery.trim().toLowerCase();
+    const items = q
+      ? all.filter((e) => e.text.toLowerCase().includes(q) || (e.source ?? "").toLowerCase().includes(q) || nazFormatArchiveDate(e.createdAtMs).toLowerCase().includes(q))
+      : all;
+    return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
       <div class="naz-seal" aria-hidden="true">★</div>
-      <div class="naz-head-text"><div class="mobile-im-title naz-page-title">${title}</div><div class="naz-page-sub">${sub}</div></div>
+      <div class="naz-head-text"><div class="mobile-im-title naz-page-title">ARSIP KEPUTUSAN TITUS</div><div class="naz-page-sub">Ashurbanipal • Keputusan Dewan di perangkat ini</div></div>
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
       <div class="naz-add-row">
-        <input id="naz-${kind}-input" class="naz-add-input" type="text" placeholder="${isTasks ? "Tulis tugas baru…" : "Tulis keputusan…"}" />
-        <button class="naz-add-btn" data-naz-add="${kind}" type="button">Tambah</button>
+        <input id="naz-archive-input" class="naz-add-input" type="text" placeholder="Tulis keputusan…" />
+        <button class="naz-add-btn" data-naz-add="archive" type="button">Tambah</button>
       </div>
-      ${items.length ? items.map((it, i) => `<div class="naz-list-item"><span>${escapeHtml(it)}</span><button data-naz-del="${kind}:${i}" type="button" aria-label="Hapus">✕</button></div>`).join("") : `<div class="naz-empty">${empty}</div>`}
+      <div class="naz-add-row">
+        <input id="naz-archive-search" class="naz-add-input" type="search" placeholder="Cari keputusan…" value="${escapeHtml(nazArchiveQuery)}" />
+        ${nazArchiveQuery ? `<button class="naz-add-btn naz-clear-btn" id="naz-archive-search-clear" type="button">Bersihkan</button>` : ""}
+      </div>
+      ${q ? `<div class="naz-archive-count">Hasil: ${items.length} dari ${all.length} keputusan</div>` : ""}
+      ${items.length ? items.map((e) => `<div class="naz-list-item naz-archive-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(e.createdAtMs))}${e.source ? ` • ${escapeHtml(e.source)}` : ""}</div><div class="naz-archive-text">${escapeHtml(e.text)}</div></div><div class="naz-archive-actions"><button class="naz-archive-btn" data-naz-archive-copy="${escapeHtml(e.id)}" type="button">Salin</button><button class="naz-archive-btn naz-archive-del" data-naz-archive-del="${escapeHtml(e.id)}" type="button">Hapus</button></div></div>`).join("") : `<div class="naz-empty">${q ? "Tidak ada keputusan yang cocok." : "Belum ada keputusan terarsip."}</div>`}
+    </div></div>`;
+  }
+  const items = nazLocalList("nazarick_tasks");
+  return `
+    <div class="mobile-im-header wx-mob-header naz-page-header">
+      <div class="naz-seal" aria-hidden="true">★</div>
+      <div class="naz-head-text"><div class="mobile-im-title naz-page-title">TUGAS</div><div class="naz-page-sub">Tugas Dewan di perangkat ini</div></div>
+      <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
+    </div>
+    <div class="mobile-im-scroll"><div class="naz-list-wrap">
+      <div class="naz-add-row">
+        <input id="naz-tasks-input" class="naz-add-input" type="text" placeholder="Tulis tugas baru…" />
+        <button class="naz-add-btn" data-naz-add="tasks" type="button">Tambah</button>
+      </div>
+      ${items.length ? items.map((it, i) => `<div class="naz-list-item"><span>${escapeHtml(it)}</span><button data-naz-del="tasks:${i}" type="button" aria-label="Hapus">✕</button></div>`).join("") : `<div class="naz-empty">Belum ada tugas tercatat.</div>`}
     </div></div>`;
 }
 function renderMobileMeTab(state: ManagerSnapshot): string {
@@ -10439,6 +10506,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                       ${userMediaHtml}
                       <div class="group-save-ctx-wrap">
                         <button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button>
+                        <button class="group-pin-icon-btn naz-copy-btn" data-archive-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Simpan ke Arsip Titus" aria-label="Simpan ke Arsip Titus" type="button"><span>Arsip</span></button>
                         <button class="group-pin-icon-btn" data-save-note-group-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("存到笔记本")}" aria-label="${tHtml("存到笔记本")}" type="button">${ICON_NOTEBOOK_SM}</button>
                         <button class="group-pin-icon-btn" data-pin-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("沉淀到共享上下文")}" aria-label="${tHtml("沉淀到共享上下文")}" type="button">${ICON_PIN}</button>
                       </div>
@@ -10516,7 +10584,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               ? `<button class="group-pin-icon-btn" data-pin-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("沉淀到共享上下文")}" aria-label="${tHtml("沉淀到共享上下文")}" type="button">${ICON_PIN}</button>`
               : "";
             const copyBtnHtml = msg.content.trim()
-              ? `<button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button><button class="group-pin-icon-btn" data-save-note-group-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("存到笔记本")}" aria-label="${tHtml("存到笔记本")}" type="button">${ICON_NOTEBOOK_SM}</button>`
+              ? `<button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button><button class="group-pin-icon-btn naz-copy-btn" data-archive-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Simpan ke Arsip Titus" aria-label="Simpan ke Arsip Titus" type="button"><span>Arsip</span></button><button class="group-pin-icon-btn" data-save-note-group-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("存到笔记本")}" aria-label="${tHtml("存到笔记本")}" type="button">${ICON_NOTEBOOK_SM}</button>`
               : "";
             const pinHoverAction =
               syncBtnHtml || pinBtnHtml || copyBtnHtml
@@ -11026,6 +11094,7 @@ function render(): void {
     "cue-token-input",
     "mobile-messages-search",
     "mobile-contact-search",
+    "naz-archive-search",
     "desktop-search-input",
     "custom-site-name",
     "custom-site-short",
@@ -11317,18 +11386,41 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const kind = btn.dataset.nazAdd as "tasks" | "archive";
       const input = document.querySelector<HTMLInputElement>(`#naz-${kind}-input`);
       const val = input?.value.trim(); if (!val) return;
-      const key = kind === "tasks" ? "nazarick_tasks" : "nazarick_archive";
-      const items = nazLocalList(key); items.unshift(val);
-      try { localStorage.setItem(key, JSON.stringify(items)); } catch {}
+      if (kind === "archive") {
+        nazAddArchive(val, "Ditambah manual");
+      } else {
+        const items = nazLocalList("nazarick_tasks"); items.unshift(val);
+        try { localStorage.setItem("nazarick_tasks", JSON.stringify(items)); } catch {}
+      }
       render();
     });
   });
   document.querySelectorAll<HTMLElement>("[data-naz-del]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const [kind, idxRaw] = (btn.dataset.nazDel ?? "").split(":");
-      const key = kind === "tasks" ? "nazarick_tasks" : "nazarick_archive";
-      const items = nazLocalList(key); items.splice(Number(idxRaw), 1);
-      try { localStorage.setItem(key, JSON.stringify(items)); } catch {}
+      const [, idxRaw] = (btn.dataset.nazDel ?? "").split(":");
+      const items = nazLocalList("nazarick_tasks"); items.splice(Number(idxRaw), 1);
+      try { localStorage.setItem("nazarick_tasks", JSON.stringify(items)); } catch {}
+      render();
+    });
+  });
+  const nazArchiveSearchInput = document.querySelector<HTMLInputElement>("#naz-archive-search");
+  nazArchiveSearchInput?.addEventListener("input", () => {
+    nazArchiveQuery = nazArchiveSearchInput.value;
+    rerenderPreservingScroll();
+  });
+  document.querySelector("#naz-archive-search-clear")?.addEventListener("click", () => {
+    nazArchiveQuery = "";
+    rerenderPreservingScroll();
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-naz-archive-copy]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const entry = nazArchiveList().find((e) => e.id === btn.dataset.nazArchiveCopy);
+      if (entry) void copyTextWithFlash(entry.text, btn, "Tersalin");
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-naz-archive-del]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      nazSaveArchive(nazArchiveList().filter((e) => e.id !== btn.dataset.nazArchiveDel));
       render();
     });
   });
@@ -12209,6 +12301,22 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const msg = activeGroup?.messages.find((m) => m.id === mid);
       if (msg?.content) {
         void copyTextWithFlash(msg.content, btn);
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-archive-group-msg-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mid = btn.dataset.archiveGroupMsgId;
+      const activeGroup = state.activeGroupId
+        ? state.groupChats.find((g) => g.id === state.activeGroupId)
+        : undefined;
+      const msg = activeGroup?.messages.find((m) => m.id === mid);
+      if (!activeGroup || !msg?.content?.trim()) return;
+      const senderName = msg.role === "user" ? "Salim-sama" : resolveGroupMessageSenderName(state, msg);
+      if (nazAddArchive(msg.content, `${activeGroup.name} • ${senderName}`, msg.createdAtMs)) {
+        const span = btn.querySelector("span");
+        if (span) { span.textContent = "Terarsip"; window.setTimeout(() => { span.textContent = "Arsip"; }, 1600); }
       }
     });
   });
