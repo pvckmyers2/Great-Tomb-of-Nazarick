@@ -2030,7 +2030,15 @@ type ChatScrollState = {
 // make the reading position jump. Defer renders until scrolling is idle.
 let chatTouchActive = false;
 let lastUserChatScrollAt = 0;
+let lastChatTouchMoveAt = 0;
 let deferredRenderTimer: number | undefined;
+// While the user is reading away from the bottom, streaming snapshot
+// renders are deferred entirely: replacing the chat DOM (even with
+// scroll restoration) interrupts touch/momentum and makes the reading
+// position jump. Renders resume when the user returns to the bottom,
+// taps "Pesan baru", sends a message, opens a modal, or navigates.
+let renderDeferredForReading = false;
+let lastRenderedViewKey = "";
 const chatScrollStates: Record<string, ChatScrollState> = {};
 const forceChatScrollBottomKeys = new Set<string>();
 let groupSending = false;
@@ -4576,6 +4584,7 @@ function setChatScrollTopProgrammatically(
   delete msgEl.dataset.userInteracted;
   msgEl.scrollTop = targetTop;
   msgEl.dataset.progScrollExpected = String(msgEl.scrollTop);
+  msgEl.dataset.progScrollAt = String(Date.now());
   if (key && msgEl.clientHeight > 0) {
     chatScrollStates[key] = {
       scrollTop: atBottom ? msgEl.scrollTop : targetTop,
@@ -4613,8 +4622,18 @@ function syncChatScrollDownButton(msgEl: HTMLElement): void {
       );
       if (!el) return;
       chatScrollStates[key] = { scrollTop: el.scrollHeight, atBottom: true, userHold: false };
-      setChatScrollTopProgrammatically(el, el.scrollHeight, true);
-      syncChatScrollDownButton(el);
+      // Renders were deferred while reading; catch up now and land on
+      // the newest message.
+      forceChatScrollBottomKeys.add(key);
+      renderDeferredForReading = false;
+      render();
+      const fresh = document.querySelector<HTMLElement>(
+        `.group-messages[data-chat-scroll-key="${CSS.escape(key)}"]`
+      );
+      if (fresh) {
+        setChatScrollTopProgrammatically(fresh, fresh.scrollHeight, true);
+        syncChatScrollDownButton(fresh);
+      }
     });
     parent.appendChild(btn);
   }
@@ -4651,18 +4670,27 @@ function bindChatMessageScrollTracking(): void {
     const key = msgEl.dataset.chatScrollKey;
     if (!key) return;
     const holdForReading = () => {
+      // Keep this cheap: it runs on every touchmove/wheel tick, and
+      // measuring every message here caused visible scroll stutter.
+      // The anchor is captured once, at render-save time.
+      const alreadyHolding = chatScrollStates[key]?.userHold === true;
       msgEl.dataset.userInteracted = "1";
       msgEl.dataset.userScrolled = "1";
       chatScrollStates[key] = {
+        ...chatScrollStates[key],
         scrollTop: msgEl.scrollTop,
         atBottom: false,
         userHold: true,
-        ...captureChatAnchor(msgEl),
       };
       forceChatScrollBottomKeys.delete(key);
-      syncChatScrollDownButton(msgEl);
+      if (!alreadyHolding) syncChatScrollDownButton(msgEl);
     };
+    msgEl.addEventListener("pointerdown", () => {
+      msgEl.dataset.userInteracted = "1";
+    }, { passive: true });
     msgEl.addEventListener("wheel", (ev) => {
+      msgEl.dataset.userInteracted = "1";
+      lastUserChatScrollAt = Date.now();
       if (ev.deltaY < 0) holdForReading();
     }, { passive: true });
     msgEl.addEventListener("touchstart", (ev) => {
@@ -4676,33 +4704,49 @@ function bindChatMessageScrollTracking(): void {
     msgEl.addEventListener("touchend", endTouch, { passive: true });
     msgEl.addEventListener("touchcancel", endTouch, { passive: true });
     msgEl.addEventListener("touchmove", (ev) => {
+      lastChatTouchMoveAt = Date.now();
       const startY = Number(msgEl.dataset.touchStartY ?? 0);
       const y = ev.touches[0]?.clientY ?? startY;
+      if (Math.abs(y - startY) > 6) msgEl.dataset.userInteracted = "1";
       if (y - startY > 6) holdForReading();
     }, { passive: true });
     msgEl.addEventListener("scroll", () => {
       const expectedRaw = msgEl.dataset.progScrollExpected;
-      if (
-        msgEl.dataset.userInteracted !== "1" &&
-        expectedRaw !== undefined &&
-        Math.abs(msgEl.scrollTop - Number(expectedRaw)) <= 2
-      ) {
-        delete msgEl.dataset.progScrollExpected;
-        return;
+      const progAt = Number(msgEl.dataset.progScrollAt ?? 0);
+      if (msgEl.dataset.userInteracted !== "1" && expectedRaw !== undefined) {
+        const nearExpected = Math.abs(msgEl.scrollTop - Number(expectedRaw)) <= 2;
+        // A clamped programmatic restore can land far from the target;
+        // never mistake that echo for the user scrolling to the bottom
+        // (it used to clear the reading hold and yank the view down).
+        if (nearExpected || Date.now() - progAt < 350) {
+          if (nearExpected) delete msgEl.dataset.progScrollExpected;
+          return;
+        }
       }
       delete msgEl.dataset.progScrollExpected;
       lastUserChatScrollAt = Date.now();
       msgEl.dataset.userScrolled = "1";
       const atBottom = msgEl.scrollHeight - msgEl.scrollTop - msgEl.clientHeight <= 64;
+      const userDriven =
+        msgEl.dataset.userInteracted === "1" ||
+        chatTouchActive ||
+        Date.now() - lastChatTouchMoveAt < 1000;
+      const wasHolding = chatScrollStates[key]?.userHold === true;
       chatScrollStates[key] = {
+        ...chatScrollStates[key],
         scrollTop: msgEl.scrollTop,
         atBottom,
-        userHold: atBottom ? false : chatScrollStates[key]?.userHold,
+        userHold: atBottom && userDriven ? false : chatScrollStates[key]?.userHold,
       };
       if (!atBottom) {
         forceChatScrollBottomKeys.delete(key);
       }
       syncChatScrollDownButton(msgEl);
+      if (atBottom && userDriven && (wasHolding || renderDeferredForReading)) {
+        // Back at the bottom: let deferred streaming renders catch up.
+        renderDeferredForReading = false;
+        window.setTimeout(() => render(), 0);
+      }
     });
     syncChatScrollDownButton(msgEl);
   });
@@ -4751,6 +4795,9 @@ function saveChatMessageScrollPositions(): void {
 }
 
 function restoreChatMessageScrollPositions(): void {
+  // A deferred render left the reading DOM untouched; restoring scroll
+  // here would yank the position the user is currently reading.
+  if (renderDeferredForReading && !pendingScrollMessageId) return;
   document.querySelectorAll<HTMLElement>(".group-messages[data-chat-scroll-key]").forEach((msgEl) => {
     const key = msgEl.dataset.chatScrollKey;
     if (!key) return;
@@ -11357,15 +11404,42 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
 function render(): void {
   const root = document.querySelector<HTMLElement>("#app");
   if (!root || !snapshot) return;
-  if (chatTouchActive || Date.now() - lastUserChatScrollAt < 200) {
+  const viewKey = [
+    viewMode,
+    mobileTab,
+    desktopTab,
+    mobileGroupListOpen ? "list" : "stage",
+    snapshot.activeGroupId ?? "",
+    snapshot.activeAccount ?? "",
+  ].join("|");
+  const bypassDefer =
+    forceChatScrollBottomKeys.size > 0 ||
+    pendingScrollMessageId !== null ||
+    modal.kind !== lastRenderedModalKind ||
+    (lastRenderedViewKey !== "" && viewKey !== lastRenderedViewKey);
+  const readingEl = bypassDefer
+    ? null
+    : document.querySelector<HTMLElement>(".group-messages[data-chat-scroll-key]");
+  const readingKey = readingEl?.dataset.chatScrollKey;
+  const readingState = readingKey ? chatScrollStates[readingKey] : undefined;
+  const userReading =
+    Boolean(readingEl && readingState) &&
+    (readingState!.userHold === true || !readingState!.atBottom);
+  if (
+    !bypassDefer &&
+    (userReading || chatTouchActive || Date.now() - lastUserChatScrollAt < 400)
+  ) {
+    renderDeferredForReading = userReading;
     if (deferredRenderTimer === undefined) {
       deferredRenderTimer = window.setTimeout(() => {
         deferredRenderTimer = undefined;
         render();
-      }, 220);
+      }, 450);
     }
     return;
   }
+  renderDeferredForReading = false;
+  lastRenderedViewKey = viewKey;
   const sameModal = modal.kind !== "none" && modal.kind === lastRenderedModalKind;
   saveScrollPosition(sameModal);
 

@@ -11663,5 +11663,6 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-auth-card>span,.group-error-box>span{min-width:0;white-space:normal;word-break:normal;overflow-wrap:break-word;line-height:1.5}
 .group-error-ops{flex-wrap:wrap;flex-shrink:1}
 
-/* Posisi baca chat stabil: jangan biarkan browser menggeser sendiri */
-.group-messages{overflow-anchor:none}
+/* Posisi baca chat stabil: jangan biarkan browser menggeser sendiri,
+   scroll sentuh bebas tanpa tertahan rantai scroll luar */
+.group-messages{overflow-anchor:none;overscroll-behavior:contain;touch-action:pan-y;scroll-behavior:auto}
