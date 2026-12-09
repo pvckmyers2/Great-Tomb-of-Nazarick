@@ -27312,6 +27312,26 @@ impl SessionManager {
     }
   }
 
+  // Utas tetap resmi yang tercatat di log-keputusan.md (01:46 WIB).
+  // Binding lama yang kosong/salah (chat utama) wajib dikoreksi ke sini,
+  // karena di mobile tidak ada navigasi WebView: prompt protocol tanpa
+  // chat_id jatuh ke chat utama akun itu.
+  fn naz_official_member_thread(alias: &str) -> Option<(&'static str, &'static str)> {
+    if alias.to_ascii_lowercase().contains("titus") {
+      Some((
+        "https://muse.ai/c/00b76c1a-e7a3-4240-9dd1-14743e3b5c69",
+        "Titus — Dewan Nazarick",
+      ))
+    } else {
+      None
+    }
+  }
+
+  fn naz_is_main_chat_binding(member_key: &AccountKey, thread_url: &str) -> bool {
+    member_key.provider_id.is_muse()
+      && crate::protocol_muse::extract_muse_chat_id(thread_url).is_none()
+  }
+
   #[cfg(desktop)]
   async fn prepare_group_member_thread(
     &self,
@@ -27358,7 +27378,23 @@ impl SessionManager {
       return Ok(());
     }
 
+    let alias = {
+      let locked = self.inner.lock().await;
+      Self::resolve_member_alias_locked(&locked, member_key).unwrap_or_default()
+    };
+    let bound = if member_key.provider_id.is_muse() {
+      Self::naz_official_member_thread(&alias)
+        .map(|(u, t)| (u.to_string(), t.to_string()))
+        .or(bound)
+    } else {
+      bound
+    };
     if let Some((bound_str, bound_title)) = bound {
+      if Self::naz_is_main_chat_binding(member_key, &bound_str) {
+        return Err(format!(
+          "Tujuan pesan gagal: binding utas menunjuk chat utama ({bound_str}). Prompt tidak diketik."
+        ));
+      }
       let target_url = Url::parse(&bound_str).map_err(|_| {
         format!("Tujuan pesan gagal: utas tetap tersimpan tidak valid ({bound_str}). Prompt tidak diketik.")
       })?;
@@ -27477,9 +27513,12 @@ impl SessionManager {
           NavigationDecision::AllowHttps
         )
       });
-      if !valid_url {
+      if !valid_url || Self::naz_is_main_chat_binding(member_key, &thread_url) {
+        // Binding chat utama ditolak: bukan utas tetap anggota.
         return;
       }
+      let alias = Self::resolve_member_alias_locked(&locked, member_key).unwrap_or_default();
+      let official = Self::naz_official_member_thread(&alias);
       let Some(g) = locked
         .store
         .group_chats
@@ -27493,11 +27532,19 @@ impl SessionManager {
         .iter_mut()
         .find(|tb| &tb.member == member_key)
       {
-        // Utas tetap terkunci per akun: binding lama tidak ditimpa utas lain.
-        if existing.thread_url != thread_url {
+        // Utas tetap terkunci per akun: binding lama tidak ditimpa utas lain,
+        // kecuali koreksi binding chat utama/salah ke utas resmi tercatat.
+        let is_correction = Self::naz_is_main_chat_binding(member_key, &existing.thread_url)
+          || official.is_some_and(|(u, _)| u == thread_url && existing.thread_url != thread_url);
+        if existing.thread_url != thread_url && !is_correction {
           return;
         }
-        if existing.thread_title.trim().is_empty() && !thread_title.trim().is_empty() {
+        if is_correction {
+          existing.thread_url = thread_url.clone();
+        }
+        if (existing.thread_title.trim().is_empty() || is_correction)
+          && !thread_title.trim().is_empty()
+        {
           existing.thread_title = thread_title.trim().to_string();
         }
         existing.updated_at_ms = now_ms();
@@ -29163,7 +29210,7 @@ impl SessionManager {
       };
       Some(lock.lock_owned().await)
     };
-    let (enabled, proxy_url, timezone, entry_url, bound_thread_url) = {
+    let (enabled, proxy_url, timezone, entry_url, bound_thread_url, official) = {
       let locked = self.inner.lock().await;
       let Some(acc) = Self::find_group_member_account_locked(&locked, member_key) else {
         return None;
@@ -29200,9 +29247,19 @@ impl SessionManager {
       };
       let proxy = Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten();
       let group_opt = locked.store.group_chats.iter().find(|g| g.id == group_id);
-      let bound = group_opt
-        .and_then(|g| g.thread_bindings.iter().find(|tb| &tb.member == member_key))
-        .map(|tb| tb.thread_url.clone())
+      let official = if member_key.provider_id.is_muse() {
+        Self::naz_official_member_thread(&acc.alias)
+      } else {
+        None
+      };
+      let bound = official
+        .map(|(u, _)| u.to_string())
+        .or_else(|| {
+          group_opt
+            .and_then(|g| g.thread_bindings.iter().find(|tb| &tb.member == member_key))
+            .map(|tb| tb.thread_url.clone())
+            .filter(|u| !Self::naz_is_main_chat_binding(member_key, u))
+        })
         .or_else(|| {
           if !member_key.provider_id.is_cue() {
             return None;
@@ -29218,10 +29275,30 @@ impl SessionManager {
             .find(|p| p.agent_uid == aid)
             .map(|p| format!("https://cue.im/chat/{}", p.session_uid))
         });
-      (true, proxy, acc.timezone.clone(), spec.info.entry_url, bound)
+      (
+        true,
+        proxy,
+        acc.timezone.clone(),
+        spec.info.entry_url,
+        bound,
+        official,
+      )
     };
     if !enabled {
       return None;
+    }
+    // Koreksi binding tersimpan ke utas resmi sebelum prompt dikirim,
+    // agar verifikasi berikutnya lolos terhadap target yang benar.
+    if let Some((official_url, official_title)) = official {
+      self
+        .save_group_thread_binding_titled(
+          app,
+          group_id,
+          member_key,
+          official_url.to_string(),
+          official_title,
+        )
+        .await;
     }
 
     let inlined_stage = match attachment {

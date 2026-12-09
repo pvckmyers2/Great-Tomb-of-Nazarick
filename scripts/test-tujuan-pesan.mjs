@@ -37,4 +37,14 @@ assert(pm.includes("Prompt tidak dikirim"), "binding invalid harus menolak kirim
 assert(sm.includes("bound_thread_url.as_deref(),\n        )\n        .await\n    };\n    let outcome = auto_resolve_protocol_approvals"),
   "giliran grup harus meneruskan utas tetap tersimpan");
 
+// Koreksi binding Titus (uji 02:18/02:21 gagal: prompt ke chat utama):
+// utas resmi tercatat mengoreksi binding kosong/salah di jalur protocol
+// mobile, dan binding chat utama ditolak.
+assert(sm.includes("00b76c1a-e7a3-4240-9dd1-14743e3b5c69"), "ID utas resmi Titus tidak ada");
+assert(sm.includes("naz_official_member_thread"), "koreksi binding resmi tidak ada");
+assert(sm.includes("naz_is_main_chat_binding"), "penolakan binding chat utama tidak ada");
+assert(sm.includes("binding utas menunjuk chat utama"), "gagal terlihat binding chat utama tidak ada");
+assert(sm.includes("Koreksi binding tersimpan ke utas resmi sebelum prompt dikirim"),
+  "koreksi binding sebelum kirim tidak ada");
+
 console.log("test-tujuan-pesan: OK");
