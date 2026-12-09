@@ -16,7 +16,8 @@ const code = src.slice(a, b)
   .replace(/function nazProgressStatusOf\(it: NazTaskEntry\): NazProgressStatus/g, "function nazProgressStatusOf(it)")
   .replace(/function nazTaskStatusUpdatedAtMs\(it: NazTaskEntry\): number/g, "function nazTaskStatusUpdatedAtMs(it)")
   .replace(/function nazProgressPercent\(done: number, total: number\): number/g, "function nazProgressPercent(done, total)")
-  .replace(/function nazProgressProjects\(tasks: NazTaskEntry\[\]\): NazProgressProject\[\]/g, "function nazProgressProjects(tasks)")
+  .replace(/function nazProgressClosedIds\(\)[\s\S]*?function nazProgressProjects/, "function nazProgressProjects")
+  .replace(/function nazProgressProjects\(tasks: NazTaskEntry\[\], closedIds: string\[\] = \[\]\): NazProgressProject\[\]/g, "function nazProgressProjects(tasks, closedIds = [])")
   .replace(/\(s: NazProgressStatus\)/g, "(s)")
   .replace(/const seed: NazProgressProject =/g, "const seed =")
   .replace(/const others = new Map<string, NazProgressProject>\(\);/g, "const others = new Map();");
@@ -54,7 +55,7 @@ assert.equal(seedOnly[0].updatedAtMs, Date.parse("2026-12-10T00:54:00+07:00"));
 const projects = nazProgressProjects([
   { text: "CZ: periksa teknis kartu PR ARSIP/TUGAS", members: ["CZ"], status: "berjalan",
     createdAtMs: Date.parse("2026-12-10T01:10:00+07:00"), summary: "Periksa teknis kartu" },
-  { text: "Yuri Alpha: catat notulen PR Video", members: ["Yuri Alpha"], status: "selesai-terverifikasi",
+  { text: "Yuri Alpha: catat notulen PR Video", members: ["Yuri Alpha"], status: "selesai-terverifikasi", createdBy: "Albedo",
     createdAtMs: Date.parse("2026-12-10T01:20:00+07:00"), summary: "Catat notulen",
     evidenceUrl: "https://example.com/bukti" },
   { text: "penjelasan contoh bukan tugas", real: false, members: ["Demiurge"], status: "selesai-terverifikasi" },
@@ -76,7 +77,7 @@ assert.equal(nazProgressPercent(0, 0), 0);
 const lima = nazProgressProjects(["Albedo", "Demiurge", "CZ", "Yuri Alpha", "Sebas Tian"].map((member, i) => ({
   text: `${member}: kerjakan PR Uji`, members: [member],
   status: i < 4 ? "selesai-terverifikasi" : "belum-mulai",
-  createdAtMs: Date.parse("2026-12-10T02:00:00+07:00"), summary: "Kerjakan PR Uji",
+  createdAtMs: Date.parse("2026-12-10T02:00:00+07:00"), summary: `Kerjakan PR Uji bagian ${member}`, createdBy: "Albedo",
   audit: i === 3 ? [{ atMs: Date.parse("2026-12-10T03:30:00+07:00"), actor: member, action: "Status menjadi Selesai terverifikasi" }] : undefined,
 }))).find((x) => x.name === "PR Uji");
 assert(lima, "kartu PR Uji harus terbentuk");
@@ -85,12 +86,28 @@ assert.equal(nazProgressPercent(4, lima.subtasks.length), 80);
 // Cap update = waktu status terbaru (audit 03:30), bukan waktu kartu dibuat.
 assert.equal(lima.updatedAtMs, Date.parse("2026-12-10T03:30:00+07:00"));
 
+// Susulan: tampungan otomatis lama ditutup, hanya pembagian resmi Albedo
+// per PR, teks sama tidak dobel, kartu bisa ditutup.
+const tampungan = nazProgressProjects([
+  { text: "Demiurge: periksa sesuatu", members: ["Demiurge"], status: "berjalan", summary: "Periksa sesuatu" },
+  { text: "CZ: cek PR Video", members: ["CZ"], status: "berjalan", summary: "Cek PR Video" },
+]);
+assert.equal(tampungan.length, 1, "tanpa pembagian resmi Albedo tidak ada kartu baru");
+assert(!tampungan.some((x) => x.name === "Penugasan Dewan Nazarick"));
+const dobel = nazProgressProjects([
+  { text: "CZ: periksa kartu PR Uji", members: ["CZ"], status: "berjalan", createdBy: "Albedo", summary: "Periksa kartu PR Uji" },
+  { text: "Yuri Alpha: periksa kartu PR Uji", members: ["Yuri Alpha"], status: "selesai-terverifikasi", createdBy: "Albedo", summary: "Periksa kartu PR Uji" },
+]).find((x) => x.name === "PR Uji");
+assert.equal(dobel.subtasks.length, 1, "teks sama jangan dobel atas nama dua orang");
+assert.equal(dobel.subtasks[0].status, "selesai");
+assert.equal(nazProgressProjects([], ["pr-arsip-tugas"]).length, 0, "Tutup kartu memensiunkan kartu dari daftar aktif");
+
 // Menu sejajar RUANG/ANGGOTA/TUGAS/ARSIP dan hanya untuk mengecek.
 for (const needle of ['data-mobile-tab="progress"', ">PROGRES</span>", "PROGRES NAZARICK",
   "sub-tugas selesai", "Update terakhir:",
   "Koordinator:", "Salim-sama cukup mengecek", 'id="naz-progress-refresh-btn"',
   "Refresh progres", "naz-progress-refresh-btn\")?.addEventListener",
-  "renderMobileNazProgressTab(snapshot)", "nazProgressPercent(done, p.subtasks.length)"]) {
+  "renderMobileNazProgressTab(snapshot)", "nazProgressPercent(done, p.subtasks.length)", "Tutup kartu", "data-naz-progress-close", "nazCloseProgressCard", "nazarick_progress_closed"]) {
   assert(src.includes(needle), `tidak ditemukan di main.ts: ${needle}`);
 }
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");

@@ -9195,7 +9195,17 @@ function nazTaskStatusUpdatedAtMs(it: NazTaskEntry): number {
 function nazProgressPercent(done: number, total: number): number {
   return total > 0 ? Math.round((done / total) * 100) : 0;
 }
-function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
+// Kartu yang ditutup Salim-sama/Albedo dipensiunkan dari daftar aktif
+// (diarsipkan di perangkat, tanpa build baru).
+function nazProgressClosedIds(): string[] {
+  try { const v = JSON.parse(localStorage.getItem("nazarick_progress_closed") ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
+}
+function nazCloseProgressCard(id: string): void {
+  try { const ids = nazProgressClosedIds();
+    if (!ids.includes(id)) localStorage.setItem("nazarick_progress_closed", JSON.stringify([...ids, id])); } catch {}
+}
+function nazProgressProjects(tasks: NazTaskEntry[], closedIds: string[] = []): NazProgressProject[] {
   // Kartu contoh PR ARSIP/TUGAS sesuai pembagian resmi Albedo 00:49 WIB.
   // Status yang belum terbukti tidak dikarang selesai.
   const seed: NazProgressProject = {
@@ -9221,7 +9231,8 @@ function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
     const evidence = it.evidenceUrl?.trim() || it.text.match(/https?:\/\/[^\s)]+/)?.[0]?.replace(/[.,;]+$/, "");
     // Laporan/penugasan PR ARSIP/TUGAS memperbarui kartu contoh di atas.
     if (/PR\s+ARSIP|ARSIP\s*\/\s*TUGAS|kurasi\s+ARSIP|entri\s+utuh/i.test(it.text)) {
-      for (const member of nazTaskAssignees(it)) {
+      const seedMember = nazTaskAssignees(it).find((member) => seed.subtasks.some((x) => x.member === member));
+      for (const member of seedMember ? [seedMember] : []) {
         const sub = seed.subtasks.find((x) => x.member === member);
         if (!sub) continue;
         const st = nazProgressStatusOf(it);
@@ -9231,8 +9242,14 @@ function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
       }
       continue;
     }
+    // Hanya pembagian resmi Albedo per PR yang menjadi kartu/sub-tugas.
+    // Teks penugasan lain tidak diserok otomatis; kartu tampungan lama
+    // "Penugasan Dewan Nazarick" ditutup dari daftar aktif.
     const prName = it.text.match(/\bPR\s+([A-Z][^\n.;:]{2,60})/)?.[1]?.trim().replace(/\s+/g, " ");
-    const name = prName ? `PR ${prName}` : (it.decisionSource?.trim() || nazTaskDecisionSource(it.text) || "Penugasan Dewan Nazarick");
+    const officialAlbedo = /albedo/i.test(`${it.createdBy ?? ""} ${it.confirmedBy ?? ""} ${it.source ?? ""}`);
+    if (!prName || !officialAlbedo) continue;
+    const name = `PR ${prName}`;
+    if (name.toLowerCase() === "penugasan dewan nazarick") continue;
     const key = name.toLowerCase();
     let project = others.get(key);
     if (!project) {
@@ -9240,14 +9257,26 @@ function nazProgressProjects(tasks: NazTaskEntry[]): NazProgressProject[] {
       others.set(key, project);
     }
     const members = nazTaskAssignees(it);
-    for (const member of members.length ? members : ["Belum tercatat"]) {
-      project.subtasks.push({ member, task: nazTaskContentSummary(it), status: nazProgressStatusOf(it), evidenceUrl: evidence, updatedAtMs: updated });
+    const taskText = nazTaskContentSummary(it);
+    const norm = taskText.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const existing = project.subtasks.find((x) => x.task.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === norm);
+    if (existing) {
+      // Teks yang sama tidak dobel atas nama dua orang: naikkan statusnya saja.
+      const st = nazProgressStatusOf(it);
+      if (rank(st) > rank(existing.status)) existing.status = st;
+      if (updated > (existing.updatedAtMs ?? 0)) existing.updatedAtMs = updated;
+      if (evidence && !existing.evidenceUrl) existing.evidenceUrl = evidence;
+    } else {
+      project.subtasks.push({ member: members.length ? members.join(" & ") : "Belum tercatat",
+        task: taskText, status: nazProgressStatusOf(it), evidenceUrl: evidence, updatedAtMs: updated });
     }
   }
   for (const project of [seed, ...others.values()]) {
     project.updatedAtMs = Math.max(0, ...project.subtasks.map((x) => x.updatedAtMs ?? 0));
   }
-  return [seed, ...[...others.values()].sort((a, b) => b.updatedAtMs - a.updatedAtMs)];
+  const closed = new Set(closedIds);
+  return [seed, ...[...others.values()].sort((a, b) => b.updatedAtMs - a.updatedAtMs)]
+    .filter((project) => !closed.has(project.id));
 }
 function renderMobileNazProgressTab(state: ManagerSnapshot): string {
   // Auto-refresh tiap menu dibuka: proses pesan grup terbaru menjadi
@@ -9256,7 +9285,8 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
     nazAutoTaskGroupMessages(group.id, group.name, group.messages, (m) => resolveGroupMessageSenderName(state, m));
   }
   nazMigrateLegacyProposalsToAutoTasks();
-  const projects = nazProgressProjects(nazTaskList());
+  const closedIds = nazProgressClosedIds();
+  const projects = nazProgressProjects(nazTaskList(), closedIds);
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
       <div class="naz-head-text"><div class="naz-page-title naz-progress-title">PROGRES NAZARICK</div><div class="naz-page-sub">Status pengerjaan PR/proyek</div></div>
@@ -9264,13 +9294,14 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
-      <div class="naz-filter-note">Progres tercatat otomatis dari penugasan Albedo/Commander dan laporan anggota. Salim-sama cukup mengecek.</div>
+      <div class="naz-filter-note">Hanya kartu PR resmi dari pembagian Albedo. Salim-sama cukup mengecek.${closedIds.length ? ` ${closedIds.length} kartu ditutup/diarsipkan dari daftar aktif.` : ""}</div>
       ${projects.map((p) => {
         const done = p.subtasks.filter((x) => x.status === "selesai").length;
         const pct = nazProgressPercent(done, p.subtasks.length);
         return `<div class="naz-list-item naz-progress-item"><div class="naz-archive-main">
           <div class="naz-archive-meta">Koordinator: ${escapeHtml(p.coordinator)} • Update terakhir: ${escapeHtml(nazFormatArchiveDate(p.updatedAtMs))}</div>
           <div class="naz-progress-name">${escapeHtml(p.name)}</div>
+          <button class="naz-progress-close-btn" data-naz-progress-close="${escapeHtml(p.id)}" type="button">Tutup kartu</button>
           <div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge">${done} dari ${p.subtasks.length} sub-tugas selesai (${pct}%)</span></div>
           <div class="naz-progress-bar" role="img" aria-label="${done} dari ${p.subtasks.length} sub-tugas selesai (${pct}%)"><span style="width:${pct}%"></span></div>
           <div class="naz-progress-subs">${p.subtasks.map((x) => `<div class="naz-progress-sub">
@@ -12241,6 +12272,15 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     // terbaru dan membaca ulang daftar tugas.
     rerenderPreservingScroll();
     showInlineNotice("Progres diperbarui");
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-naz-progress-close]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.nazProgressClose;
+      if (!id) return;
+      nazCloseProgressCard(id);
+      rerenderPreservingScroll();
+      showInlineNotice("Kartu ditutup dan diarsipkan dari daftar aktif");
+    });
   });
   document.querySelector("#naz-task-filter-toggle")?.addEventListener("click", () => {
     nazTaskFilterOpen = !nazTaskFilterOpen;

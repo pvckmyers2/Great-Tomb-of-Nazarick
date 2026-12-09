@@ -11803,3 +11803,5 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-task-status.st-progress-sedang-dikerjakan{color:#9fd8ff;border-color:rgba(120,180,230,.65)}
 .naz-task-status.st-progress-menunggu-bukti{color:#ffd28c;border-color:rgba(230,180,90,.7)}
 .naz-task-status.st-progress-selesai{color:#7fe3a8;border-color:rgba(90,200,140,.65)}
+
+.naz-progress-close-btn{display:inline-flex;align-items:center;min-height:30px;padding:4px 12px;margin:0 0 8px;border-radius:999px;border:1px solid rgba(201,162,39,.55);background:rgba(42,26,58,.65);color:#F2D98C;font-size:12px;font-weight:700;cursor:pointer}
