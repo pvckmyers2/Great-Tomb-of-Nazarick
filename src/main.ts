@@ -8762,6 +8762,50 @@ function nazTaskSummaryPoints(it: NazTaskEntry): string[] {
     .map(({ x }) => (x.length > 120 ? `${x.slice(0, 120).trim()}…` : x));
   return picked.length ? picked : [nazTaskTitle(it)];
 }
+// Ringkasan poin kartu ARSIP: ambil 2-4 poin utama dari teks arsip yang
+// ada (tanpa mengarang), buang sapaan/pengulangan, utamakan keputusan dan
+// status penting. Teks asli tetap tersimpan dan tetap bisa dicari/disalin.
+function nazArchiveSummaryPoints(text: string): string[] {
+  const clean = text
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "");
+  const parts = clean
+    .split(/\r?\n+|\s*•\s*|(?<=[.!?])\s+(?=[A-Z0-9@“"])/)
+    .map((x) => x.replace(/^[-•*]\s*/, "")
+      .replace(/^(baik|siap|betul|terima kasih)[,!.\s]+/i, "")
+      .replace(/^sudah saya catat[^—:-]*[—:-]\s*/i, "")
+      .replace(/salim-sama[,!.\s]*/gi, "")
+      .trim())
+    .filter((x) => x.length >= 12);
+  const seen = new Set<string>();
+  const scored = parts
+    .filter((x) => {
+      const key = x.toLowerCase().slice(0, 60);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((x, i) => {
+      const lower = x.toLowerCase();
+      let score = 0;
+      if (/(keputusan|disepakati|disetujui|ditetapkan|status|terhubung|tercatat|pernyataan|bukti)/.test(lower)) score += 3;
+      if (/(selesai|belum|menunggu|aktif|berlaku|wajib|harus|jangan|perlu)/.test(lower)) score += 2;
+      if (/(ditugaskan|penugasan|perintah|periksa|catat|laporkan|pastikan)/.test(lower)) score += 1;
+      if (x.length > 180) score -= 1;
+      return { x, i, score };
+    });
+  const picked = scored
+    .slice()
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, 4)
+    .sort((a, b) => a.i - b.i)
+    .map(({ x }) => (x.length > 120 ? `${x.slice(0, 120).trim()}…` : x));
+  if (picked.length) return picked;
+  const fallback = clean.replace(/\s+/g, " ").trim();
+  return fallback ? [fallback.length > 120 ? `${fallback.slice(0, 120).trim()}…` : fallback] : [];
+}
 // Field hanya diambil bila benar-benar tertulis di pesan Albedo/Commander;
 // yang tidak tertulis dibiarkan kosong dan tampil "Belum tercatat".
 function nazExtractTaskFields(text: string): Partial<NazTaskEntry> {
@@ -8922,7 +8966,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
         ${nazArchiveQuery ? `<button class="naz-add-btn naz-clear-btn" id="naz-archive-search-clear" type="button">Bersihkan</button>` : ""}
       </div>
       ${q ? `<div class="naz-archive-count">Hasil: ${items.length} dari ${all.length} keputusan</div>` : ""}
-      ${items.length ? items.map((e) => `<div class="naz-list-item naz-archive-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(e.createdAtMs))}${e.source ? ` • ${escapeHtml(e.source)}` : ""}${e.auto ? " • Otomatis" : ""}</div><div class="naz-archive-text">${escapeHtml(e.text)}</div></div><div class="naz-archive-actions"><button class="naz-archive-btn" data-naz-archive-copy="${escapeHtml(e.id)}" type="button">Salin</button><button class="naz-archive-btn naz-archive-del" data-naz-archive-del="${escapeHtml(e.id)}" type="button">Hapus</button></div></div>`).join("") : `<div class="naz-empty">${q ? "Tidak ada keputusan yang cocok." : "Belum ada keputusan terarsip."}</div>`}
+      ${items.length ? items.map((e) => `<div class="naz-list-item naz-archive-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(e.createdAtMs))}${e.source ? ` • ${escapeHtml(e.source)}` : ""}${e.auto ? " • Otomatis" : ""}</div><ul class="naz-task-points naz-archive-points">${nazArchiveSummaryPoints(e.text).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul></div><div class="naz-archive-actions"><button class="naz-archive-btn naz-archive-copy-btn" data-naz-archive-copy="${escapeHtml(e.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div></div>`).join("") : `<div class="naz-empty">${q ? "Tidak ada keputusan yang cocok." : "Belum ada keputusan terarsip."}</div>`}
     </div></div>`;
   }
   const all = nazTaskList();
@@ -12002,14 +12046,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     btn.addEventListener("click", () => {
       const entry = nazArchiveList().find((e) => e.id === btn.dataset.nazArchiveCopy);
       if (entry) void copyTextWithFlash(entry.text, btn, "Tersalin");
-    });
-  });
-  document.querySelectorAll<HTMLElement>("[data-naz-archive-del]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const nazDelEntry = nazArchiveList().find((e) => e.id === btn.dataset.nazArchiveDel);
-      if (nazDelEntry?.msgKey) nazMarkArchiveSeen(nazDelEntry.msgKey);
-      nazSaveArchive(nazArchiveList().filter((e) => e.id !== btn.dataset.nazArchiveDel));
-      render();
     });
   });
 

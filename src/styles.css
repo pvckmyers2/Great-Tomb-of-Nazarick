@@ -11622,7 +11622,9 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-archive-text{color:var(--naz-ivory);font-size:15px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
 .naz-archive-actions{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
 .naz-archive-btn{min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid rgba(201,162,39,.65)!important;background:rgba(11,11,14,.35)!important;color:#F2D98C!important;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
-.naz-archive-del{color:#F0B8B8!important;border-color:rgba(220,140,140,.55)!important}
+.naz-archive-copy-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-height:32px;padding:0!important;border-radius:999px!important}
+.naz-archive-copy-btn svg{width:15px;height:15px;display:block}
+.naz-archive-points{margin-top:2px;color:var(--naz-ivory)}
 
 /* Aura & Mare satu akun bersama Lantai 6 */
 .group-msg.member-aura-mare .group-bubble{background:linear-gradient(180deg,#3A2A60,#1C1233)!important;color:#FFFFFF!important;border:1px solid rgba(212,175,55,.55)!important;border-radius:18px!important}
