@@ -25031,6 +25031,52 @@ impl SessionManager {
     None
   }
 
+  /// Pertanyaan status pasukan/berkumpul (protokol Dewan Nazarick poin 2):
+  /// dijawab Albedo sebagai koordinator, bukan semua anggota sendiri-sendiri.
+  /// Permintaan eksplisit agar semua menjawab masing-masing tidak tertangkap.
+  #[cfg_attr(not(desktop), allow(dead_code))]
+  fn is_troop_status_question(content: &str) -> bool {
+    let text = content.to_lowercase();
+    const EXCLUSIONS: &[&str] = &[
+      "masing-masing",
+      "masing masing",
+      "satu per satu",
+      "satu persatu",
+      "semua menjawab",
+      "semua anggota menjawab",
+      "jawab sendiri-sendiri",
+      "lapor sendiri-sendiri",
+    ];
+    if EXCLUSIONS.iter().any(|p| text.contains(p)) {
+      return false;
+    }
+    const PHRASES: &[&str] = &[
+      "status pasukan",
+      "kondisi pasukan",
+      "kesiapan pasukan",
+      "laporan pasukan",
+      "tugas pasukan",
+      "status dewan",
+      "laporan dewan",
+      "status semuanya",
+      "status anggota",
+      "status berkumpul",
+      "sudah berkumpul",
+      "pasukan berkumpul",
+      "semuanya berkumpul",
+    ];
+    if PHRASES.iter().any(|p| text.contains(p)) {
+      return true;
+    }
+    let about_troops = text.contains("pasukan") || text.contains("semuanya");
+    let asks_status = [
+      "status", "berkumpul", "siap", "hadir", "kondisi", "laporan", "tugas",
+    ]
+    .iter()
+    .any(|p| text.contains(p));
+    about_troops && asks_status
+  }
+
   #[cfg_attr(not(desktop), allow(dead_code))]
   fn strip_routing_mentions(content: &str, members: &[(AccountKey, String)]) -> String {
     let sorted_aliases: Vec<String> = Self::build_member_mention_tokens(members)
@@ -26027,6 +26073,28 @@ impl SessionManager {
     if !mention_all && mentioned_keys.is_empty() {
       if let Some(called) = Self::parse_leading_name_call(trimmed_content, eligible_members) {
         mentioned_keys.push(called);
+      } else if Self::is_troop_status_question(trimmed_content) {
+        // Poin 2: status pasukan hanya dijawab Albedo (koordinator), walau
+        // penerima Semua anggota. Pilihan penerima eksplisit sebagian
+        // (chip anggota tertentu) tetap dihormati.
+        let requested: Vec<AccountKey> = target_members
+          .clone()
+          .unwrap_or_default()
+          .into_iter()
+          .filter_map(|k| Self::normalize_group_member_key(&k))
+          .collect();
+        let covers_all = !eligible_members.is_empty()
+          && eligible_members
+            .iter()
+            .all(|(k, _)| requested.contains(k));
+        if requested.is_empty() || covers_all {
+          if let Some((albedo_key, _)) = eligible_members
+            .iter()
+            .find(|(_, alias)| alias.trim().eq_ignore_ascii_case("Albedo"))
+          {
+            mentioned_keys.push(albedo_key.clone());
+          }
+        }
       }
     }
     if mention_all {
@@ -32755,6 +32823,24 @@ mod tests {
     assert_eq!(call("Demiurge itu siapa?"), None);
     assert_eq!(call("@Demiurge jawab singkat"), None);
     assert_eq!(call("Bagaimana status pasukan?"), None);
+  }
+
+  #[test]
+  fn troop_status_question_routes_to_albedo_only() {
+    let q = SessionManager::is_troop_status_question;
+    // Tertangkap: status pasukan/berkumpul/dewan/tugas pasukan.
+    assert!(q("Bagaimana status pasukan saat ini?"));
+    assert!(q("Apakah semuanya sudah berkumpul?"));
+    assert!(q("Status dewan bagaimana?"));
+    assert!(q("Bagaimana tugas pasukan hari ini?"));
+    assert!(q("Laporan pasukan, Albedo."));
+    // Tidak tertangkap: minta semua menjawab masing-masing / satu per satu,
+    // atau topik lain.
+    assert!(!q("Status pasukan, jawab masing-masing ya"));
+    assert!(!q("Laporan satu per satu dari semua anggota"));
+    assert!(!q("Semua menjawab: bagaimana status pasukan?"));
+    assert!(!q("Susun strategi pertahanan Lantai 7"));
+    assert!(!q("Bagaimana statusmu, Demiurge?"));
   }
 
   #[test]
