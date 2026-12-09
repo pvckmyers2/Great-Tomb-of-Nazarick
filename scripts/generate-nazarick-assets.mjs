@@ -1,6 +1,10 @@
 // Generate Nazarick binary assets (icons, avatars, provider tiles, sounds)
-// from source so the repository itself stays text-only. Original artwork:
-// black/gold/purple tomb-gate seal and monograms drawn pixel by pixel.
+// from source so the repository itself stays text-only. App icon artwork is
+// Albedo's design seal (Desain Nazarick, "Ikon App"): a thin gold circle with
+// a gold star seal at its centre on an obsidian gradient, gold border. Every
+// icon size is rendered from that one vector geometry below — never redrawn
+// per resolution. The same geometry lives in public/logos/app-logo.svg and
+// src-tauri/icons/android-foreground.svg.
 import { deflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -25,12 +29,18 @@ function chunk(type, data) {
 }
 function png(width, height, pixel) {
   const raw = Buffer.alloc((width * 4 + 1) * height);
+  const SS = 3; // supersampling for smooth seal strokes
   for (let y = 0; y < height; y++) {
     raw[y * (width * 4 + 1)] = 0;
     for (let x = 0; x < width; x++) {
-      const [r, g, b, a] = pixel(x / width, y / height);
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
+        const c = pixel((x + (sx + 0.5) / SS) / width, (y + (sy + 0.5) / SS) / height);
+        r += c[0] * c[3]; g += c[1] * c[3]; b += c[2] * c[3]; a += c[3];
+      }
       const o = y * (width * 4 + 1) + 1 + x * 4;
-      raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; raw[o + 3] = a;
+      raw[o] = a ? r / a : 0; raw[o + 1] = a ? g / a : 0; raw[o + 2] = a ? b / a : 0;
+      raw[o + 3] = a / (SS * SS);
     }
   }
   const ihdr = Buffer.alloc(13);
@@ -43,24 +53,36 @@ function png(width, height, pixel) {
 }
 const BLACK = [7, 6, 14, 255], GOLD = [216, 178, 64, 255], WHITE = [245, 240, 225, 255],
   PURPLE = [122, 84, 180, 255], CLEAR = [0, 0, 0, 0];
+// Albedo's seal, exactly as in Desain Nazarick.html "Ikon App": viewBox
+// 0 0 120 120, circle cx=cy=60 r=50 stroke #C9A86A width 2, star path
+// stroke #E6C87E width 2.4, on linear-gradient(160deg,#1B1B29,#08080E)
+// with a 1px #C9A86A border; the 62px seal sits centred in the 96px icon.
+const SEAL_GOLD = [201, 168, 106, 255], SEAL_STAR = [230, 200, 126, 255];
+const STAR = [[60,24],[67,45],[89,45],[71,58],[77,80],[60,67],[43,80],[49,58],[31,45],[53,45]]
+  .map(([px, py]) => [px / 120, py / 120]);
+function segDist(x, y, [ax, ay], [bx, by]) {
+  const vx = bx - ax, vy = by - ay;
+  const t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy)));
+  return Math.hypot(x - ax - t * vx, y - ay - t * vy);
+}
 function sealPixel(fgOnly) {
+  // Foreground (Android adaptive) keeps the seal inside the safe zone and
+  // leaves the background to @color/ic_launcher_background.
+  const scale = fgOnly ? 0.62 : 62 / 96;
   return (x, y) => {
-    const dx = x - 0.5, dy = y - 0.44, d = Math.hypot(dx, dy);
-    if (Math.abs(d - 0.273) < 0.014) return GOLD;
-    if (Math.abs(d - 0.215) < 0.006) return PURPLE;
-    // pediment
-    if (y > 0.26 && y < 0.45 && Math.abs(dx) < (y - 0.26) * 0.78 && Math.abs(Math.abs(dx) - (y - 0.26) * 0.78) < 0.012) return WHITE;
-    // pillars
-    if (y > 0.465 && y < 0.645 && [0.383, 0.461, 0.539, 0.617].some((px) => Math.abs(x - px) < 0.011)) return GOLD;
-    if (Math.abs(y - 0.668) < 0.012 && x > 0.336 && x < 0.664) return WHITE;
-    if (Math.abs(y - 0.715) < 0.01 && x > 0.305 && x < 0.695) return GOLD;
-    // gem
-    if (Math.abs(dx) / 0.05 + Math.abs(y - 0.414) / 0.07 < 1) return PURPLE;
+    const px = (x - 0.5) / scale + 0.5, py = (y - 0.5) / scale + 0.5;
+    const d = Math.hypot(px - 0.5, py - 0.5);
+    if (Math.abs(d - 50 / 120) < 1 / 120) return SEAL_GOLD;
+    for (let i = 0; i < STAR.length; i++)
+      if (segDist(px, py, STAR[i], STAR[(i + 1) % STAR.length]) < 1.2 / 120) return SEAL_STAR;
     if (fgOnly) return CLEAR;
-    const edge = Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5));
-    if (edge > 0.465) return GOLD;
-    if (edge > 0.44) return [88, 60, 140, 255];
-    return BLACK;
+    // 1px gold border on the rounded square (radius 24/96)
+    const qx = Math.abs(x - 0.5) - (0.5 - 0.25), qy = Math.abs(y - 0.5) - (0.5 - 0.25);
+    const sdf = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.25;
+    if (sdf > 0) return CLEAR;
+    if (sdf > -1 / 96) return SEAL_GOLD;
+    const t = Math.max(0, Math.min(1, 0.5 + (x - 0.5) * 0.342 + (y - 0.5) * 0.94));
+    return [27 + (8 - 27) * t, 27 + (8 - 27) * t, 41 + (14 - 41) * t, 255];
   };
 }
 const GLYPHS = {
