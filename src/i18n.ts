@@ -56,9 +56,9 @@ export function t(source: string, ...values: MessageValue[]): string {
   if (language !== "zh-CN") {
     const stagePatterns: Array<[RegExp, string]> = language === "id"
       ? [
-          [/^指挥派单\s*·\s*R(\d+)$/, "Pembagian tugas · R$1"],
-          [/^指挥汇总\s*·\s*R(\d+)$/, "Ringkasan tugas · R$1"],
-          [/^A2A 接力\s*#(\d+)$/, "A2A Relay #$1"],
+          [/^指挥派单\s*·\s*R(\d+)$/, "Pembagian tugas · R$1 · usulan"],
+          [/^指挥汇总\s*·\s*R(\d+)$/, "Ringkasan tugas · R$1 · menunggu keputusan Salim-sama"],
+          [/^A2A 接力\s*#(\d+)$/, "A2A Relay #$1 · anti-putaran"],
         ]
       : [
           [/^指挥派单\s*·\s*R(\d+)$/, "Commander Dispatch · R$1"],

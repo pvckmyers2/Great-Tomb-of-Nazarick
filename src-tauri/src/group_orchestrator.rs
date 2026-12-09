@@ -87,7 +87,7 @@ pub fn build_commander_system_instruction(
       .join("\n");
 
     return format!(
-      "请帮我先把下面这个需求拆解成可并行推进的分工任务，分别交给我身边的同事去完成：\n\n需求：{goal_trim}\n\n可协助的同事：\n{roster}\n\n请按以下要求整理分工：\n1. 这一步只需要你拆解任务并分配给他们，不要代替他们直接把全部成品写出来。\n2. 请直接用以下格式逐行写出每个人的具体任务与产出要求：\n{example_lines}\n3. 仅当用户只是纯打招呼（例如「你好」）而没有任何实际需求时，才直接简短回复。"
+      "请帮我先把下面这个需求拆解成可并行推进的分工任务，分别交给我身边的同事去完成：\n\n需求：{goal_trim}\n\n可协助的同事：\n{roster}\n\n请按以下要求整理分工：\n1. 这一步只需要你拆解任务并分配给他们，不要代替他们直接把全部成品写出来。\n2. 请直接用以下格式逐行写出每个人的具体任务与产出要求：\n{example_lines}\n3. 仅当用户只是纯打招呼（例如「你好」）而没有任何实际需求时，才直接简短回复。\n4. Pengaman Nazarick: pembagian tugas ini hanya usulan, bukan keputusan akhir. Keputusan akhir tetap di tangan Salim-sama dan pembagian resmi berjalan lewat Albedo sebagai koordinator. Jangan menyatakan tugas sudah resmi berjalan sebelum ada persetujuan Salim-sama."
     );
   }
 
@@ -127,7 +127,7 @@ pub fn build_commander_system_instruction(
     .join("\n");
 
   format!(
-    "请担任本次协作的任务统筹（第 {round}/{max_rounds} 轮），根据下方目标为团队成员拆解并分配并行子任务。\n\n用户目标：\n{goal_trim}\n\n可分配的协作者：\n{roster}\n\n执行规则：\n1. 这一步请重点做好拆解与分工，不要代替协作者直接把最终成品全部写完。\n2. 请按下面格式为每位被分配任务的协作者单独写一行指令（请原样保留 @ 后的完整成员标识，不要改用 A/B 等字母代号）：\n{example_lines}\n3. 仅当用户只是纯打招呼（例如「你好」）而没有任何实质任务时，才直接简短回复。"
+    "请担任本次协作的任务统筹（第 {round}/{max_rounds} 轮），根据下方目标为团队成员拆解并分配并行子任务。\n\n用户目标：\n{goal_trim}\n\n可分配的协作者：\n{roster}\n\n执行规则：\n1. 这一步请重点做好拆解与分工，不要代替协作者直接把最终成品全部写完。\n2. 请按下面格式为每位被分配任务的协作者单独写一行指令（请原样保留 @ 后的完整成员标识，不要改用 A/B 等字母代号）：\n{example_lines}\n3. 仅当用户只是纯打招呼（例如「你好」）而没有任何实质任务时，才直接简短回复。\n4. Pengaman Nazarick: pembagian tugas ini hanya usulan, bukan keputusan akhir. Keputusan akhir tetap di tangan Salim-sama dan pembagian resmi berjalan lewat Albedo sebagai koordinator. Jangan menyatakan tugas sudah resmi berjalan sebelum ada persetujuan Salim-sama."
   )
 }
 
@@ -141,11 +141,11 @@ pub fn build_worker_task_instruction(
   let task_clip: String = subtask.trim().chars().take(3000).collect();
   if is_hark {
     format!(
-      "整体需求：\n{goal_clip}\n\n请你重点完成下面这一部分任务：\n{task_clip}\n\n请直接输出完整、清晰的结果。"
+      "整体需求：\n{goal_clip}\n\n请你重点完成下面这一部分任务：\n{task_clip}\n\n请直接输出完整、清晰的结果。\n\nPengaman Nazarick: pembagian tugas ini hanya usulan, bukan keputusan akhir. Keputusan akhir tetap di tangan Salim-sama dan pembagian resmi berjalan lewat Albedo sebagai koordinator. Jangan menyatakan tugas sudah resmi berjalan sebelum ada persetujuan Salim-sama."
     )
   } else {
     format!(
-      "整体目标：\n{goal_clip}\n\n你负责的专项子任务：\n{task_clip}\n\n请专注完成你的子任务并给出清晰、完整的结果。"
+      "整体目标：\n{goal_clip}\n\n你负责的专项子任务：\n{task_clip}\n\n请专注完成你的子任务并给出清晰、完整的结果。\n\nPengaman Nazarick: pembagian tugas ini hanya usulan, bukan keputusan akhir. Keputusan akhir tetap di tangan Salim-sama dan pembagian resmi berjalan lewat Albedo sebagai koordinator. Jangan menyatakan tugas sudah resmi berjalan sebelum ada persetujuan Salim-sama."
     )
   }
 }
@@ -189,7 +189,7 @@ pub fn build_commander_synthesis_instruction(
       "请直接综合以上各位同事提交的内容，为我整理输出最终完整的成品答案（不要再写 `@A:` 分配行）。"
     };
     return format!(
-      "原始需求：\n{goal_clip}\n\n各位协作者提交的内容如下：\n{joined}\n\n{round_hint}"
+      "原始需求：\n{goal_clip}\n\n各位协作者提交的内容如下：\n{joined}\n\n{round_hint}\n\nPengaman Nazarick: pembagian tugas ini hanya usulan, bukan keputusan akhir. Keputusan akhir tetap di tangan Salim-sama dan pembagian resmi berjalan lewat Albedo sebagai koordinator. Jangan menyatakan tugas sudah resmi berjalan sebelum ada persetujuan Salim-sama. Tutup ringkasan dengan meminta persetujuan atau keputusan Salim-sama."
     );
   }
 
@@ -208,7 +208,7 @@ pub fn build_commander_synthesis_instruction(
     )
   };
   format!(
-    "用户目标：\n{goal_clip}\n\n各协作者回传结果：\n{joined}\n\n{round_hint}"
+    "用户目标：\n{goal_clip}\n\n各协作者回传结果：\n{joined}\n\n{round_hint}\n\nPengaman Nazarick: pembagian tugas ini hanya usulan, bukan keputusan akhir. Keputusan akhir tetap di tangan Salim-sama dan pembagian resmi berjalan lewat Albedo sebagai koordinator. Jangan menyatakan tugas sudah resmi berjalan sebelum ada persetujuan Salim-sama. Tutup ringkasan dengan meminta persetujuan atau keputusan Salim-sama."
   )
 }
 
@@ -777,6 +777,27 @@ mod tests {
     assert!(prompt.contains("协作者B"));
     assert!(prompt.contains("@A:"));
     assert!(prompt.contains("帮我做一份Rust学习计划"));
+  }
+
+  #[test]
+  fn commander_prompts_keep_final_decision_with_salim() {
+    let w1 = mk(ProviderId::muse(), "2");
+    let workers = vec![cw(w1, "A", "Demiurge", "Muse", None)];
+    let system = build_commander_system_instruction(1, 2, "Susun pembagian tugas", &workers, false);
+    let worker = build_worker_task_instruction("Albedo", "Susun pembagian tugas", "Bagian strategi", false);
+    let synth = build_commander_synthesis_instruction(
+      1,
+      2,
+      "Susun pembagian tugas",
+      &[("A".to_string(), "@Demiurge".to_string(), Ok("Usulan".to_string()))],
+      false,
+    );
+    for prompt in [&system, &worker, &synth] {
+      assert!(prompt.contains("bukan keputusan akhir"));
+      assert!(prompt.contains("Keputusan akhir tetap di tangan Salim-sama"));
+      assert!(prompt.contains("lewat Albedo"));
+    }
+    assert!(synth.contains("meminta persetujuan atau keputusan Salim-sama"));
   }
 
   #[test]

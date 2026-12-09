@@ -31,7 +31,7 @@ use serde::Serialize;
 use std::collections::VecDeque;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 #[cfg(desktop)]
 use tauri::Manager;
@@ -42,6 +42,11 @@ use uuid::Uuid;
 
 pub const APP_TITLE: &str = "Nazarick";
 const MAX_GROUP_MEMBERS: usize = 30;
+/// Pengaman anti-putaran A2A Relay (bukan batas kuota): diskusi boleh
+/// berjalan sampai selesai, tetapi berhenti dan meminta keputusan
+/// Salim-sama bila mencapai 12 giliran relay atau berulang tanpa kemajuan.
+/// Salim-sama bisa melanjutkannya dengan pesan baru.
+const A2A_RELAY_SAFEGUARD_TURNS: usize = 12;
 const REVIEW_INLINE_CHAR_LIMIT: usize = 1200;
 const REVIEW_FALLBACK_CHAR_LIMIT: usize = 4500;
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -26439,6 +26444,12 @@ impl SessionManager {
         GroupWorkflowMode::A2aRelay => {
           let initial_visited: Vec<AccountKey> =
             dispatch_jobs.iter().map(|(_, k, _, _, _)| k.clone()).collect();
+          // Pengaman bersama satu diskusi A2A: berhenti hanya bila
+          // berulang tanpa kemajuan atau mencapai
+          // A2A_RELAY_SAFEGUARD_TURNS giliran relay.
+          let relay_budget = Arc::new(AtomicUsize::new(0));
+          let stop_notice_sent = Arc::new(AtomicBool::new(false));
+          let seen_replies = Arc::new(std::sync::Mutex::new(HashSet::new()));
           for (order_idx, member_key, msg_id, _, _) in dispatch_jobs {
             let mgr = Arc::clone(self);
             let app_handle = app.clone();
@@ -26446,6 +26457,9 @@ impl SessionManager {
             let uid = user_msg_id.clone();
             let raw_content = effective_raw_content.clone();
             let visited = initial_visited.clone();
+            let relay_budget = Arc::clone(&relay_budget);
+            let stop_notice_sent = Arc::clone(&stop_notice_sent);
+            let seen_replies = Arc::clone(&seen_replies);
             tauri::async_runtime::spawn(async move {
               if order_idx > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis((order_idx as u64) * 40))
@@ -26461,6 +26475,9 @@ impl SessionManager {
                   raw_content,
                   0,
                   visited,
+                  relay_budget,
+                  stop_notice_sent,
+                  seen_replies,
                 )
                 .await;
             });
@@ -27774,8 +27791,9 @@ impl SessionManager {
       .rev()
       .collect::<Vec<_>>();
 
-    let is_a2a_active =
-      !is_hark && group.workflow_mode == GroupWorkflowMode::A2aRelay && hop_depth < group.max_relay_hops;
+    // Tanpa potongan kedalaman: diskusi panjang boleh berlanjut;
+    // pengaman anti-putaran di run_group_a2a_chain yang menghentikannya.
+    let is_a2a_active = !is_hark && group.workflow_mode == GroupWorkflowMode::A2aRelay;
     let is_commander_stage =
       group.workflow_mode == GroupWorkflowMode::Commander && stage_clean.is_some();
 
@@ -27853,7 +27871,7 @@ impl SessionManager {
         .join("、");
       if !other_names.is_empty() {
         user_sections.push(format!(
-          "[接力标记说明]\n如需接力给其他成员继续处理，请在回答末尾原样附上完整 @标记（可选：{other_names}，同名成员需保留括号后缀）；无需接力则不要写 @。"
+          "[Aturan A2A Relay]\nDiskusi A2A boleh berlanjut sampai selesai atau keputusan tercapai. Bila perlu meneruskan ke anggota lain, cantumkan @nama lengkapnya di akhir jawaban (pilihan: {other_names}); bila tidak perlu, jangan menulis @. Hindari mengulang isi yang sama tanpa kemajuan; bila keputusan sudah tercapai, berhenti dan minta keputusan Salim-sama. Sebagai pengaman anti-putaran, relay berhenti setelah {A2A_RELAY_SAFEGUARD_TURNS} giliran relay."
         ));
       }
     }
@@ -31029,10 +31047,13 @@ impl SessionManager {
     raw_user_content: String,
     hop_depth: u8,
     visited: Vec<AccountKey>,
+    relay_budget: Arc<AtomicUsize>,
+    stop_notice_sent: Arc<AtomicBool>,
+    seen_replies: Arc<std::sync::Mutex<HashSet<String>>>,
   ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     Box::pin(async move {
     let stage_hint = if hop_depth > 0 {
-      Some(format!("A2A 接力第 {hop_depth} 跳"))
+      Some(format!("A2A Relay giliran {hop_depth} · pengaman anti-putaran {A2A_RELAY_SAFEGUARD_TURNS} giliran"))
     } else {
       None
     };
@@ -31072,10 +31093,22 @@ impl SessionManager {
       return;
     }
 
-    let mut active_visited = visited;
-    if !active_visited.contains(&actual_key) {
-      active_visited.push(actual_key.clone());
-    }
+    let _ = &visited;
+    // Deteksi pengulangan tanpa kemajuan: anggota yang sama menyampaikan
+    // isi yang sama lagi dalam satu diskusi A2A.
+    let normalized_reply: String = reply_text
+      .to_lowercase()
+      .split_whitespace()
+      .collect::<Vec<_>>()
+      .join(" ")
+      .chars()
+      .take(240)
+      .collect();
+    let reply_fingerprint = format!("{}:{normalized_reply}", actual_key.uuid);
+    let repeated_reply = {
+      let mut seen = seen_replies.lock().unwrap_or_else(|e| e.into_inner());
+      !seen.insert(reply_fingerprint)
+    };
 
     let next_hops = {
       let mut locked = self.inner.lock().await;
@@ -31087,21 +31120,83 @@ impl SessionManager {
       else {
         return;
       };
-      if locked.store.group_chats[g_idx].workflow_mode != GroupWorkflowMode::A2aRelay
-        || hop_depth >= locked.store.group_chats[g_idx].max_relay_hops.clamp(1, 3)
-      {
+      if locked.store.group_chats[g_idx].workflow_mode != GroupWorkflowMode::A2aRelay {
         return;
       }
       let eligible_members = Self::collect_group_eligible_members_locked(&locked, g_idx);
-
-      let next_targets = Self::select_a2a_relay_targets(
+      // Anggota boleh bergiliran lagi; yang dicegah hanya putaran tanpa
+      // kemajuan dan relay tanpa henti, bukan diskusi panjang.
+      let mut next_targets = Self::select_a2a_relay_targets(
         &reply_text,
         &actual_key,
         &eligible_members,
-        &active_visited,
+        &[],
         2,
       );
       if next_targets.is_empty() {
+        return;
+      }
+      // Pengaman anti-putaran saja: anggaran bersama
+      // A2A_RELAY_SAFEGUARD_TURNS giliran relay, atau pengulangan isi
+      // yang sama tanpa kemajuan. Kedalaman relay tidak lagi memotong
+      // diskusi panjang.
+      let mut budget_cut = false;
+      let mut stop_reason = "batas pengaman anti-putaran tercapai";
+      if repeated_reply {
+        next_targets.clear();
+        budget_cut = true;
+        stop_reason = "diskusi berulang tanpa kemajuan";
+      } else {
+        let mut reserved = 0usize;
+        while reserved < next_targets.len() {
+          let used = relay_budget.load(Ordering::SeqCst);
+          if used >= A2A_RELAY_SAFEGUARD_TURNS {
+            break;
+          }
+          if relay_budget
+            .compare_exchange(used, used + 1, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+          {
+            reserved += 1;
+          }
+        }
+        if reserved < next_targets.len() {
+          budget_cut = true;
+        }
+        next_targets.truncate(reserved);
+      }
+      if budget_cut && !stop_notice_sent.swap(true, Ordering::SeqCst) {
+        let notice_id = Uuid::new_v4().hyphenated().to_string();
+        locked.store.group_chats[g_idx].messages.push(GroupChatMessage {
+          id: notice_id,
+          role: "assistant".to_string(),
+          sender: None,
+          sender_name: "Dewan Nazarick".to_string(),
+          content: format!(
+            "Diskusi A2A berhenti sebagai pengaman anti-putaran: {stop_reason} (pengaman {A2A_RELAY_SAFEGUARD_TURNS} giliran relay). Mohon keputusan Salim-sama; diskusi bisa dilanjutkan dengan pesan baru."
+          ),
+          created_at_ms: now_ms(),
+          status: GroupReplyStatus::Done,
+          targets: Vec::new(),
+          error: None,
+          stage_label: Some("A2A berhenti · menunggu keputusan Salim-sama".to_string()),
+          hop_depth,
+          auto_routed_channel: None,
+          media: Vec::new(),
+          pending_approval: None,
+          remote_id: None,
+          note_actions: Vec::new(),
+        });
+      }
+      if next_targets.is_empty() {
+        if budget_cut {
+          if save_store_atomic(&locked.store_path, &locked.store).is_err() {
+            return;
+          }
+          let snap = Self::snapshot_from_locked(&locked);
+          self.emit_snapshot(&app, &snap);
+          return;
+        }
         return;
       }
 
@@ -31114,7 +31209,7 @@ impl SessionManager {
       );
       let next_hop = hop_depth + 1;
       let stage_label = format!("A2A 接力 #{next_hop}");
-      let mut next_visited = active_visited.clone();
+      let mut next_visited: Vec<AccountKey> = Vec::new();
       for k in &next_targets {
         if !next_visited.contains(k) {
           next_visited.push(k.clone());
@@ -31165,6 +31260,9 @@ impl SessionManager {
         let app_h = app.clone();
         let gid = group_id.clone();
         let uid = user_msg_id.clone();
+        let relay_budget = Arc::clone(&relay_budget);
+        let stop_notice_sent = Arc::clone(&stop_notice_sent);
+        let seen_replies = Arc::clone(&seen_replies);
         tauri::async_runtime::spawn(mgr.run_group_a2a_chain(
           app_h,
           gid,
@@ -31174,6 +31272,9 @@ impl SessionManager {
           relay_prompt,
           next_hop,
           next_visited,
+          relay_budget,
+          stop_notice_sent,
+          seen_replies,
         ));
       }
     }
