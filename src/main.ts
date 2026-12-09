@@ -8210,7 +8210,7 @@ function renderNazAlbedoBoard(state: ManagerSnapshot): string {
     const onlineCount = group.members.filter((key) => memberStatus(key).online).length;
     return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">${onlineCount}/${group.members.length} online</span></div>${rows}</div>`;
   };
-  const tasks = nazTaskList();
+  const tasks = nazTaskList().filter((it) => !it.done);
   const archiveCount = nazArchiveList().length;
   return `
     <section class="naz-board" aria-label="Papan Status Albedo">
@@ -8527,7 +8527,7 @@ function nazArchivedMsgKeys(): Map<string, boolean> {
   for (const e of nazArchiveList()) if (e.msgKey) map.set(e.msgKey, e.auto === true);
   return map;
 }
-type NazTaskEntry = { id: string; text: string; createdAtMs: number; source?: string; msgKey?: string; auto?: boolean };
+type NazTaskEntry = { id: string; text: string; createdAtMs: number; source?: string; msgKey?: string; auto?: boolean; done?: boolean };
 function nazTaskList(): NazTaskEntry[] {
   try {
     const v = JSON.parse(localStorage.getItem("nazarick_tasks") ?? "[]");
@@ -8540,7 +8540,8 @@ function nazTaskList(): NazTaskEntry[] {
           createdAtMs: typeof x.createdAtMs === "number" ? x.createdAtMs : 0,
           source: typeof x.source === "string" && x.source ? x.source : undefined,
           msgKey: typeof x.msgKey === "string" && x.msgKey ? x.msgKey : undefined,
-          auto: x.auto === true ? true : undefined });
+          auto: x.auto === true ? true : undefined,
+          done: x.done === true ? true : undefined });
       }
     });
     return out;
@@ -8585,6 +8586,30 @@ function nazExtractAutoTask(msg: GroupChatMessage, senderName: string): string |
   const chosen = (picked.length ? picked : lines.slice(0, 4)).join(" • ");
   return chosen ? chosen.slice(0, 600) : text.slice(0, 600);
 }
+function nazTryAutoCompleteTask(msg: GroupChatMessage, senderName: string): boolean {
+  if (msg.role === "user" || msg.status !== "done") return false;
+  const lower = msg.content.trim().toLowerCase();
+  if (/belum selesai|tidak selesai|gagal/.test(lower)) return false;
+  if (!/(tugas|penugasan)[^.\n]{0,60}(selesai|tuntas|berhasil diselesaikan)|(?:selesai|tuntas)[^.\n]{0,60}(tugas|penugasan)/.test(lower)) return false;
+  const entries = nazTaskList();
+  const open = entries.filter((e) => !e.done);
+  if (!open.length) return true;
+  const stop = new Set(["tugas", "selesai", "telah", "sudah", "untuk", "dari", "yang", "dengan", "salim", "sama", "dewan", "nazarick", "berhasil", "dilaksanakan", "dikerjakan"]);
+  const words = new Set(lower.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !stop.has(w)));
+  const scored = open.map((e) => {
+    const taskWords = new Set(e.text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !stop.has(w)));
+    let score = 0;
+    words.forEach((w) => { if (taskWords.has(w)) score += 1; });
+    if (e.text.toLowerCase().includes(senderName.toLowerCase().split(" ")[0])) score += 1;
+    return { e, score };
+  }).sort((a, b) => b.score - a.score);
+  const best = scored[0];
+  const unique = scored.length === 1 || best.score > scored[1].score;
+  const isAlbedo = senderName.toLowerCase().includes("albedo");
+  if (!unique || !(best.score >= 3 || (open.length === 1 && isAlbedo))) return true;
+  nazSaveTasks(entries.map((e) => e.id === best.e.id ? { ...e, done: true } : e));
+  return true;
+}
 function nazAutoTaskGroupMessages(groupId: string, groupName: string, messages: GroupChatMessage[], resolveName: (m: GroupChatMessage) => string): void {
   const seen = new Set(nazTaskSeenKeys());
   const existing = new Set(nazTaskList().map((e) => e.msgKey).filter(Boolean));
@@ -8592,6 +8617,7 @@ function nazAutoTaskGroupMessages(groupId: string, groupName: string, messages: 
     const msgKey = `${groupId}:${msg.id}`;
     if (seen.has(msgKey) || existing.has(msgKey)) continue;
     const senderName = resolveName(msg);
+    if (nazTryAutoCompleteTask(msg, senderName)) { nazMarkTaskSeen(msgKey); continue; }
     const taskText = nazExtractAutoTask(msg, senderName);
     if (taskText) nazAddTask(taskText, `${groupName} • ${senderName}`, msg.createdAtMs, msgKey, true);
   }
@@ -8618,10 +8644,6 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
       <div class="naz-add-row">
-        <input id="naz-archive-input" class="naz-add-input" type="text" placeholder="Tulis keputusan…" />
-        <button class="naz-add-btn" data-naz-add="archive" type="button">Tambah</button>
-      </div>
-      <div class="naz-add-row">
         <input id="naz-archive-search" class="naz-add-input" type="search" placeholder="Cari keputusan…" value="${escapeHtml(nazArchiveQuery)}" />
         ${nazArchiveQuery ? `<button class="naz-add-btn naz-clear-btn" id="naz-archive-search-clear" type="button">Bersihkan</button>` : ""}
       </div>
@@ -8637,11 +8659,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
-      <div class="naz-add-row">
-        <input id="naz-tasks-input" class="naz-add-input" type="text" placeholder="Tulis tugas baru…" />
-        <button class="naz-add-btn" data-naz-add="tasks" type="button">Tambah</button>
-      </div>
-      ${items.length ? items.map((it) => `<div class="naz-list-item naz-archive-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(it.source)}` : ""}${it.auto ? " • Otomatis" : ""}</div><div class="naz-archive-text">${escapeHtml(it.text)}</div></div><button data-naz-del="tasks:${escapeHtml(it.id)}" type="button" aria-label="Hapus">✕</button></div>`).join("") : `<div class="naz-empty">Belum ada tugas tercatat.</div>`}
+      ${items.length ? items.map((it) => `<div class="naz-list-item naz-archive-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(it.source)}` : ""}${it.auto ? " • Otomatis" : ""} • ${it.done ? "Selesai" : "Belum selesai"}</div><div class="naz-archive-text">${escapeHtml(it.text)}</div></div><div class="naz-archive-actions"><button class="naz-archive-btn" data-naz-task-toggle="${escapeHtml(it.id)}" type="button">${it.done ? "Belum selesai" : "Selesai"}</button><button class="naz-archive-btn naz-archive-del" data-naz-del="tasks:${escapeHtml(it.id)}" type="button" aria-label="Hapus">✕</button></div></div>`).join("") : `<div class="naz-empty">Belum ada tugas tercatat.</div>`}
     </div></div>`;
 }
 function renderMobileMeTab(state: ManagerSnapshot): string {
@@ -11579,6 +11597,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const delEntry = nazTaskList().find((e) => e.id === taskId);
       if (delEntry?.msgKey) nazMarkTaskSeen(delEntry.msgKey);
       nazSaveTasks(nazTaskList().filter((e) => e.id !== taskId));
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-naz-task-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const taskId = btn.dataset.nazTaskToggle;
+      nazSaveTasks(nazTaskList().map((e) => e.id === taskId ? { ...e, done: e.done ? undefined : true } : e));
       render();
     });
   });
