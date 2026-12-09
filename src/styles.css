@@ -11523,3 +11523,10 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-add-input::placeholder{color:#9a927f}
 .naz-add-btn{flex:0 0 auto;height:48px;padding:0 20px;font-size:15px}
 .naz-empty{padding:36px 0}
+
+/* Tombol Salin horizontal: lepas kunci lebar ikon 26px agar teks tidak vertikal/meluber */
+.group-save-ctx-wrap{align-items:center;flex-wrap:wrap}
+.naz-copy-btn{width:auto!important;height:auto!important;min-width:0;white-space:nowrap;flex:0 0 auto;box-sizing:border-box;line-height:1.2}
+.naz-copy-btn span{white-space:nowrap}
+.naz-copy-btn svg{flex:0 0 auto}
+#group-copy-all-btn{width:auto!important;min-width:30px;padding:0 8px;white-space:nowrap;flex:0 0 auto;box-sizing:border-box}
