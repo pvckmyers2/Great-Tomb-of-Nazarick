@@ -11630,3 +11630,23 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg.member-aura-mare .group-msg-name{color:#C9A8FF;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
 .group-msg.member-aura-mare .group-bubble .group-pin-icon-btn{background:#4A357A!important;color:#FFE9A8!important;border:1px solid rgba(212,175,55,.6)!important}
 .group-msg.member-aura-mare .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}
+
+/* Papan Status Albedo */
+.naz-board{margin:14px 14px 6px;background:linear-gradient(180deg,rgba(42,26,58,.75),rgba(11,11,14,.92));border:1px solid rgba(201,162,39,.55);border-radius:18px;padding:16px;color:var(--naz-ivory)}
+.naz-board-head{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid rgba(201,162,39,.35)}
+.naz-board-title{font-family:Cinzel,serif;letter-spacing:.1em;font-size:17px;font-weight:700;color:var(--naz-gold2)}
+.naz-board-group{padding:12px 0 4px;border-bottom:1px solid rgba(201,162,39,.18)}
+.naz-board-group:last-child{border-bottom:none;padding-bottom:2px}
+.naz-board-group-head{display:flex;justify-content:space-between;align-items:center;gap:10px;font-family:Cinzel,serif;letter-spacing:.05em;font-size:14px;font-weight:700;color:var(--naz-ivory);margin-bottom:8px}
+.naz-board-count{flex:0 0 auto;font-family:inherit;font-size:12px;font-weight:700;color:#1c1910;background:linear-gradient(180deg,var(--naz-gold2),var(--naz-gold));border-radius:999px;padding:3px 10px}
+.naz-board-row{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:14px}
+.naz-board-dot{flex:0 0 auto;width:9px;height:9px;border-radius:50%;background:#8a8272}
+.naz-board-dot.online{background:#2ecc71;box-shadow:0 0 6px rgba(46,204,113,.8)}
+.naz-board-dot.offline{background:#e0655a}
+.naz-board-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--naz-ivory)}
+.naz-board-status{flex:0 0 auto;font-size:12px;font-weight:700;color:#b8b0a0}
+.naz-board-status.online{color:#7fe3a8}
+.naz-board-status.offline{color:#f0a49c}
+.naz-board-quota{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:#cbbd93;text-align:right}
+.naz-board-task{flex:1;min-width:0;color:var(--naz-ivory);word-break:break-word}
+.naz-board-empty{color:#9a927f;font-size:13px;padding:2px 0 8px}

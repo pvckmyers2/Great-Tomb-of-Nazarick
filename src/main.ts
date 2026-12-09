@@ -8177,6 +8177,59 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
   `;
 }
 
+
+function renderNazAlbedoBoard(state: ManagerSnapshot): string {
+  const groupByName = (name: string) => state.groupChats.find((g) => g.name === name);
+  const memberStatus = (key: AccountKey): { label: string; cls: string; online: boolean } => {
+    const meta = resolveMemberMeta(state, key);
+    if (!meta.acc) return { label: "Akun tidak ditemukan", cls: "offline", online: false };
+    if (meta.pageError) return { label: "Perlu perhatian", cls: "offline", online: false };
+    if (meta.acc.authState === "authenticated") return { label: "Online", cls: "online", online: true };
+    if (meta.acc.authState === "logged_out") return { label: "Sesi berakhir", cls: "offline", online: false };
+    return { label: "Belum terdeteksi", cls: "unknown", online: false };
+  };
+  const quotaText = (key: AccountKey): string => {
+    const meta = resolveMemberMeta(state, key);
+    const acc = meta.acc;
+    if (!acc || acc.authState !== "authenticated") return "";
+    const summary = buildSidebarQuotaSummary(acc, resolveAccountPresence(state, acc), resolveQuotaState(acc));
+    if (summary?.wideText) return summary.wideText;
+    if (acc.quotaText?.trim()) return tBackend(acc.quotaText.trim());
+    if (typeof acc.quotaPercent === "number") return `Terpakai ${Math.round(acc.quotaPercent)}%`;
+    return "";
+  };
+  const groupSection = (title: string, name: string): string => {
+    const group = groupByName(name);
+    if (!group) return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">belum ada</span></div></div>`;
+    const rows = group.members.map((key) => {
+      const meta = resolveMemberMeta(state, key);
+      const st = memberStatus(key);
+      const quota = quotaText(key);
+      return `<div class="naz-board-row"><span class="naz-board-dot ${st.cls}"></span><span class="naz-board-name">${escapeHtml(localizeAccountAlias(meta.alias))}</span><span class="naz-board-status ${st.cls}">${escapeHtml(st.label)}</span>${quota ? `<span class="naz-board-quota">${escapeHtml(quota)}</span>` : ""}</div>`;
+    }).join("");
+    const onlineCount = group.members.filter((key) => memberStatus(key).online).length;
+    return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">${onlineCount}/${group.members.length} online</span></div>${rows}</div>`;
+  };
+  const tasks = nazLocalList("nazarick_tasks");
+  const archiveCount = nazArchiveList().length;
+  return `
+    <section class="naz-board" aria-label="Papan Status Albedo">
+      <div class="naz-board-head">
+        <div class="naz-seal naz-seal-sm" aria-hidden="true">★</div>
+        <div class="naz-head-text"><div class="naz-board-title">PAPAN STATUS ALBEDO</div><div class="naz-page-sub">Koordinator Dewan • status dari data app ini</div></div>
+      </div>
+      ${groupSection("Dewan Nazarick", "Dewan Nazarick")}
+      ${groupSection("Pleiades", "Pleiades")}
+      <div class="naz-board-group">
+        <div class="naz-board-group-head"><span>Tugas belum selesai</span><span class="naz-board-count">${tasks.length} tugas</span></div>
+        ${tasks.length ? tasks.map((it) => `<div class="naz-board-row"><span class="naz-board-dot unknown"></span><span class="naz-board-task">${escapeHtml(it)}</span></div>`).join("") : `<div class="naz-board-empty">Tidak ada tugas tercatat.</div>`}
+      </div>
+      <div class="naz-board-group naz-board-archive">
+        <div class="naz-board-group-head"><span>Arsip Keputusan Titus</span><span class="naz-board-count">${archiveCount} keputusan</span></div>
+      </div>
+    </section>`;
+}
+
 function renderMobileContactsTab(state: ManagerSnapshot): string {
   const conflictsHtml = renderConflictsHtml(state);
   const query = mobileContactQuery.trim().toLowerCase();
@@ -8367,6 +8420,7 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
     ${conflictsHtml}
     <div class="mobile-im-scroll">
       <div class="qq-group-list">
+        ${query ? "" : renderNazAlbedoBoard(state)}
         ${groupsHtml}
         ${providerSectionsHtml}
         ${extSectionHtml ? "" : ""}
