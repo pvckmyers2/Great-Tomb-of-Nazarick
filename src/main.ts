@@ -4113,13 +4113,36 @@ function resolveGroupMessageSenderName(state: ManagerSnapshot, msg: GroupChatMes
   return msg.senderName;
 }
 
+const NAZARICK_MEMBER_UI: Record<string, { cls: string; title: string; avatar: string }> = {
+  "Albedo": { cls: "member-albedo", title: "OVERSEER", avatar: "/avatars/albedo.png" },
+  "Demiurge": { cls: "member-demiurge", title: "LANTAI 7", avatar: "/avatars/demiurge.png" },
+  "Pandora's Actor": { cls: "member-pandora", title: "PERBENDAHARAAN", avatar: "/avatars/pandora.png" },
+  "Sebas Tian": { cls: "member-sebas", title: "URUSAN LUAR", avatar: "/avatars/sebas.png" },
+  "Titus Annaeus Secundus": { cls: "member-titus", title: "PUSTAKAWAN", avatar: "/avatars/titus.png" },
+  "Aura Bella Fiora": { cls: "member-aura", title: "LANTAI 6", avatar: "/avatars/aura.png" },
+  "Mare Bello Fiore": { cls: "member-mare", title: "LANTAI 6", avatar: "/avatars/mare.png" },
+  "Cocytus": { cls: "member-cocytus", title: "LANTAI 5", avatar: "/avatars/cocytus.png" },
+  "Shalltear Bloodfallen": { cls: "member-shalltear", title: "KEAMANAN", avatar: "/avatars/shalltear.png" },
+  "Yuri Alpha": { cls: "member-yuri", title: "PLEIADES", avatar: "/avatars/yuri.png" },
+  "CZ": { cls: "member-cz", title: "PLEIADES", avatar: "/avatars/cz.png" },
+};
+function nazarickMemberClass(name: string): string {
+  return NAZARICK_MEMBER_UI[name]?.cls ?? "";
+}
+function nazarickMemberTitle(name: string): string {
+  const title = NAZARICK_MEMBER_UI[name]?.title;
+  return title ? ` • ${title}` : "";
+}
+
 function resolveAccountAvatarUrl(
   acc?: { providerId?: string; avatarUrl?: string | null } | null
 ): string | undefined {
   if (acc?.avatarUrl) return acc.avatarUrl;
   const alias = (acc as { alias?: string } | null | undefined)?.alias?.trim().toLowerCase();
-  if (alias === "albedo") return "/avatars/albedo.png";
-  if (alias === "demiurge") return "/avatars/demiurge.png";
+  const nazarick = Object.entries(NAZARICK_MEMBER_UI).find(
+    ([name]) => name.toLowerCase() === alias
+  );
+  if (nazarick) return nazarick[1].avatar;
   if (acc?.providerId === "dot") return "/logos/dot.png";
   return undefined;
 }
@@ -8914,7 +8937,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
                 .join("");
               return `
                 ${timeDividerHtml}
-                <div class="group-msg assistant ${cfg.displayName === "Albedo" ? "member-albedo" : cfg.displayName === "Demiurge" ? "member-demiurge" : ""}" data-msg-id="${escapeHtml(msg.id)}">
+                <div class="group-msg assistant ${nazarickMemberClass(cfg.displayName)}" data-msg-id="${escapeHtml(msg.id)}">
                   <div class="group-msg-avatar">${cfg.avatarHtml}</div>
                   <div class="group-msg-main">
                     ${metaParts ? `<div class="group-msg-meta">${metaParts}</div>` : ""}
@@ -10555,13 +10578,13 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
 
             return `
               ${timeDividerHtml}
-              <div class="group-msg assistant ${senderDisplayName === "Albedo" ? "member-albedo" : senderDisplayName === "Demiurge" ? "member-demiurge" : ""}" data-msg-id="${escapeHtml(msg.id)}">
+              <div class="group-msg assistant ${nazarickMemberClass(senderDisplayName)}" data-msg-id="${escapeHtml(msg.id)}">
                 <button class="group-msg-avatar-btn" type="button" title="${meta?.isExternal ? t("点击编辑「{0}」配置", escapeHtml(senderDisplayName)) : t("点击切换到「{0}」原生会话页", escapeHtml(senderDisplayName))}" ${jumpAttrs}>
                   ${renderMemberAvatarNode(state, meta?.acc, senderDisplayName, "", meta?.ext?.kind)}
                 </button>
                 <div class="group-msg-col">
                   <div class="group-msg-head">
-                    <span class="group-msg-name">${escapeHtml(senderDisplayName.toUpperCase())}${senderDisplayName === "Albedo" ? " • OVERSEER" : senderDisplayName === "Demiurge" ? " • LANTAI 7" : ""}</span><span class="group-msg-time">${escapeHtml(formatShortTime(msg.createdAtMs))}</span>
+                    <span class="group-msg-name">${escapeHtml(senderDisplayName.toUpperCase())}${nazarickMemberTitle(senderDisplayName)}</span><span class="group-msg-time">${escapeHtml(formatShortTime(msg.createdAtMs))}</span>
                     ${meta ? `<span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>` : ""}
                     ${msg.autoRoutedChannel ? `<span class="group-auto-pill" title="${tHtml("由渠道按剩余额度自动选号")}">${tHtml("自动选号")}</span>` : ""}
                     ${stagePill}
@@ -10693,7 +10716,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <button id="mobile-group-back-btn" class="ghost-icon-btn mobile-chat-back-btn" type="button" title="${tHtml("返回消息列表")}">←</button>
           <div class="naz-seal" aria-hidden="true">★</div>
           <div class="naz-group-head-text"><h2 class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name.toUpperCase())}</h2>
-          <div class="naz-group-sub">● Meja Dewan • ${escapeHtml(activeGroup.members.map((m) => resolveMemberMeta(state, m).alias).join(", "))} online</div></div>
+          <div class="naz-group-sub">● Meja Dewan • ${activeGroup.members.length} anggota</div></div>
         </div>
         <div class="wx-mob-group-right">
           <button id="group-copy-all-btn" class="wx-hdr-btn icon-only" type="button" title="${tHtml("复制全部对话")}" aria-label="${tHtml("复制全部对话")}">${ICON_COPY}</button>

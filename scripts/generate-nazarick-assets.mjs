@@ -91,6 +91,11 @@ const GLYPHS = {
   D: ["11110","10001","10001","10001","10001","10001","11110"],
   M: ["10001","11011","10101","10101","10001","10001","10001"],
   X: ["10001","01010","00100","00100","00100","01010","10001"],
+  P: ["11110","10001","10001","11110","10000","10000","10000"],
+  S: ["01111","10000","10000","01110","00001","00001","11110"],
+  T: ["11111","00100","00100","00100","00100","00100","00100"],
+  Y: ["10001","10001","01010","00100","00100","00100","00100"],
+  Z: ["11111","00001","00010","00100","01000","10000","11111"],
 };
 function monogram(letter, bg, fg, ring) {
   return (x, y) => {
@@ -133,6 +138,16 @@ for (const s of [20, 29, 40, 58, 60, 76, 80, 87, 120, 152, 167, 180, 1024])
 for (const s of [32, 64, 128]) save(`browser-extension/icons/${s}.png`, png(s, s, sealPixel(false)));
 save("public/avatars/albedo.png", png(256, 256, monogram("A", WHITE, [58, 42, 96, 255], GOLD)));
 save("public/avatars/demiurge.png", png(256, 256, monogram("D", [12, 10, 24, 255], GOLD, PURPLE)));
+// Avatar monogram seluruh anggota Dewan (palet hitam-emas-gading-ungu tua)
+save("public/avatars/pandora.png", png(256, 256, monogram("P", [42, 26, 58, 255], GOLD, GOLD)));
+save("public/avatars/sebas.png", png(256, 256, monogram("S", [11, 11, 14, 255], WHITE, GOLD)));
+save("public/avatars/titus.png", png(256, 256, monogram("T", [245, 241, 230, 255], [42, 26, 58, 255], GOLD)));
+save("public/avatars/aura.png", png(256, 256, monogram("A", [58, 42, 96, 255], WHITE, GOLD)));
+save("public/avatars/mare.png", png(256, 256, monogram("M", [24, 20, 44, 255], [184, 156, 255, 255], GOLD)));
+save("public/avatars/cocytus.png", png(256, 256, monogram("C", [11, 11, 14, 255], GOLD, PURPLE)));
+save("public/avatars/shalltear.png", png(256, 256, monogram("S", [42, 26, 58, 255], WHITE, GOLD)));
+save("public/avatars/yuri.png", png(256, 256, monogram("Y", [245, 241, 230, 255], [11, 11, 14, 255], PURPLE)));
+save("public/avatars/cz.png", png(256, 256, monogram("Z", [24, 20, 44, 255], GOLD, GOLD)));
 save("public/logos/muse.png", png(256, 256, tile("M")));
 save("public/logos/cue.png", png(256, 256, tile("C")));
 save("public/logos/xiaodou.png", png(256, 256, tile("X")));

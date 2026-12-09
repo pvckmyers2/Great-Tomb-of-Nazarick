@@ -975,6 +975,22 @@ pub const NAZARICK_ALBEDO_UUID: &str = "a1bed000-0000-4000-8000-000000000001";
 pub const NAZARICK_DEMIURGE_UUID: &str = "de111111-1111-4111-8111-111111111111";
 pub const NAZARICK_GROUP_ID: &str = "dewan-nazarick-meja-dewan";
 
+/// Seluruh anggota Dewan Nazarick: (UUID slot, nama, avatar, gelar/jabatan).
+/// Slot bersifat kosong (tanpa sesi/password); login tiap akun hanya oleh Salim-sama.
+pub const NAZARICK_MEMBERS: &[(&str, &str, &str, &str)] = &[
+  ("a1bed000-0000-4000-8000-000000000001", "Albedo", "/avatars/albedo.png", "Overseer, koordinator Dewan"),
+  ("de111111-1111-4111-8111-111111111111", "Demiurge", "/avatars/demiurge.png", "Penjaga Lantai 7, ahli strategi"),
+  ("9a9d09a3-0000-4000-8000-000000000003", "Pandora's Actor", "/avatars/pandora.png", "Penjaga Perbendaharaan Nazarick"),
+  ("5eba5004-0000-4000-8000-000000000004", "Sebas Tian", "/avatars/sebas.png", "Eksekutor Lapangan, Urusan Luar, pengawas Pleiades"),
+  ("71705005-0000-4000-8000-000000000005", "Titus Annaeus Secundus", "/avatars/titus.png", "Kepala Pustakawan Ashurbanipal, penjaga arsip Dewan"),
+  ("a09a0006-0000-4000-8000-000000000006", "Aura Bella Fiora", "/avatars/aura.png", "Penjaga Lantai 6, pengintai dan pengelola makhluk"),
+  ("9a9e0007-0000-4000-8000-000000000007", "Mare Bello Fiore", "/avatars/mare.png", "Penjaga Lantai 6, pengintai dan pengelola makhluk"),
+  ("c0c97008-0000-4000-8000-000000000008", "Cocytus", "/avatars/cocytus.png", "Penjaga Lantai 5, Komandan Pelatihan dan Pertahanan Inti"),
+  ("5a11ea09-0000-4000-8000-000000000009", "Shalltear Bloodfallen", "/avatars/shalltear.png", "Komandan Keamanan dan Penegakan"),
+  ("901a0010-0000-4000-8000-000000000010", "Yuri Alpha", "/avatars/yuri.png", "Pleiades, notulen dan arsip Dewan"),
+  ("c2000011-0000-4000-8000-000000000011", "CZ", "/avatars/cz.png", "Pleiades, teknis dan otomasi"),
+];
+
 fn nazarick_seed_account(uuid: &str, alias: &str, avatar: &str) -> AccountRecord {
   AccountRecord {
     provider_id: ProviderId::muse(),
@@ -1004,45 +1020,42 @@ fn nazarick_seed_account(uuid: &str, alias: &str, avatar: &str) -> AccountRecord
 
 impl Default for AccountsStoreFile {
   fn default() -> Self {
-    // Instalasi baru Nazarick: dua slot akun Muse terpisah (Albedo & Demiurge)
-    // yang masing-masing login sendiri dengan profil WebView terisolasi per UUID,
-    // plus satu room Dewan Nazarick. Belum ada sesi login apa pun di sini.
-    let albedo = AccountKey {
-      provider_id: ProviderId::muse(),
-      uuid: NAZARICK_ALBEDO_UUID.to_string(),
-    };
-    let demiurge = AccountKey {
-      provider_id: ProviderId::muse(),
-      uuid: NAZARICK_DEMIURGE_UUID.to_string(),
-    };
+    // Instalasi baru Nazarick: slot akun Muse terpisah untuk seluruh anggota
+    // Dewan, masing-masing login sendiri dengan profil WebView terisolasi per
+    // UUID, plus satu room Dewan Nazarick. Belum ada sesi login apa pun.
+    let keys: Vec<AccountKey> = NAZARICK_MEMBERS
+      .iter()
+      .map(|(uuid, _, _, _)| AccountKey {
+        provider_id: ProviderId::muse(),
+        uuid: uuid.to_string(),
+      })
+      .collect();
+    let albedo = keys[0].clone();
     Self {
       version: STORE_VERSION,
-      accounts: vec![
-        nazarick_seed_account(NAZARICK_ALBEDO_UUID, "Albedo", "/avatars/albedo.png"),
-        nazarick_seed_account(NAZARICK_DEMIURGE_UUID, "Demiurge", "/avatars/demiurge.png"),
-      ],
+      accounts: NAZARICK_MEMBERS
+        .iter()
+        .map(|(uuid, alias, avatar, _)| nazarick_seed_account(uuid, alias, avatar))
+        .collect(),
       last_committed: None,
       pending_cleanup: Vec::new(),
       group_chats: vec![GroupChatRecord {
         id: NAZARICK_GROUP_ID.to_string(),
         name: "Dewan Nazarick".to_string(),
-        members: vec![albedo.clone(), demiurge.clone()],
+        members: keys.clone(),
         created_at_ms: 0,
         messages: Vec::new(),
-        shared_context: "Meja Dewan Nazarick bersama Salim-sama. Albedo adalah Overseer dan koordinator; Demiurge adalah Penjaga Lantai 7 dan ahli strategi. Gunakan Bahasa Indonesia yang sopan, panggil user Salim-sama. Panggil anggota dengan @Albedo atau @Demiurge; hanya anggota yang dipanggil yang menjawab, kecuali Salim-sama meminta semuanya.".to_string(),
+        shared_context: "Meja Dewan Nazarick bersama Salim-sama. Albedo adalah Overseer dan koordinator; Demiurge Penjaga Lantai 7 dan ahli strategi; Pandora's Actor penjaga perbendaharaan; Sebas Tian urusan luar dan pengawas Pleiades; Titus Annaeus Secundus Kepala Pustakawan Ashurbanipal; Aura Bella Fiora dan Mare Bello Fiore Penjaga Lantai 6; Cocytus Penjaga Lantai 5; Shalltear Bloodfallen Komandan Keamanan dan Penegakan; Yuri Alpha dan CZ anggota Pleiades. Gunakan Bahasa Indonesia yang sopan, panggil user Salim-sama. Hanya anggota yang dipanggil dengan @nama yang menjawab, kecuali Salim-sama meminta semuanya.".to_string(),
         shared_skills: Vec::new(),
-        member_roles: vec![
-          GroupMemberRole {
-            member: albedo.clone(),
-            role: "Overseer, koordinator Dewan".to_string(),
+        member_roles: NAZARICK_MEMBERS
+          .iter()
+          .zip(keys.iter())
+          .map(|((_, _, _, role), key)| GroupMemberRole {
+            member: key.clone(),
+            role: role.to_string(),
             cue_agent_uid: None,
-          },
-          GroupMemberRole {
-            member: demiurge,
-            role: "Penjaga Lantai 7, ahli strategi".to_string(),
-            cue_agent_uid: None,
-          },
-        ],
+          })
+          .collect(),
         workflow_mode: GroupWorkflowMode::Parallel,
         max_relay_hops: 2,
         commander: Some(albedo),
@@ -1057,6 +1070,89 @@ impl Default for AccountsStoreFile {
       settings: AppSettings::default(),
     }
   }
+}
+
+/// Lengkapi Dewan Nazarick pada instalasi lama yang room-nya masih berisi
+/// Albedo + Demiurge saja. Kotak/slot akun Muse kosong yang sudah ada di app
+/// dipakai ulang (diberi nama, avatar, dan gelar anggota) agar tidak ada slot
+/// duplikat; slot baru hanya dibuat bila kotak yang tersedia tidak cukup.
+/// Mengembalikan true bila store berubah dan perlu disimpan.
+pub fn ensure_nazarick_dewan_members(store: &mut AccountsStoreFile) -> bool {
+  let Some(group_idx) = store
+    .group_chats
+    .iter()
+    .position(|g| g.id == NAZARICK_GROUP_ID)
+  else {
+    return false;
+  };
+  // Hanya migrasi keadaan lama (tepat Albedo + Demiurge). Setelah lengkap,
+  // penghapusan anggota oleh Salim-sama tidak dimunculkan lagi.
+  let legacy: Vec<&str> = vec![NAZARICK_ALBEDO_UUID, NAZARICK_DEMIURGE_UUID];
+  let current: Vec<&str> = store.group_chats[group_idx]
+    .members
+    .iter()
+    .map(|m| m.uuid.as_str())
+    .collect();
+  if current.len() != legacy.len() || !legacy.iter().all(|u| current.contains(u)) {
+    return false;
+  }
+  let mut changed = false;
+  for (uuid, alias, avatar, role) in NAZARICK_MEMBERS.iter().skip(2) {
+    // 1) Akun bernama anggota ini sudah ada: pakai kotak itu apa adanya.
+    // 2) Kotak Muse kosong (belum login, belum bernama anggota dewan) yang
+    //    sudah ada: beri nama/avatar anggota ini pada kotak tersebut.
+    // 3) Tidak ada kotak: buat slot kosong baru.
+    let existing = store.accounts.iter().position(|a| {
+      a.provider_id == ProviderId::muse()
+        && (a.uuid == *uuid || a.alias.trim().eq_ignore_ascii_case(alias))
+    });
+    let key = if let Some(idx) = existing {
+      AccountKey {
+        provider_id: ProviderId::muse(),
+        uuid: store.accounts[idx].uuid.clone(),
+      }
+    } else if let Some(idx) = store.accounts.iter().position(|a| {
+      a.provider_id == ProviderId::muse()
+        && a.auth_state != AuthState::Authenticated
+        && !NAZARICK_MEMBERS
+          .iter()
+          .any(|(_, name, _, _)| a.alias.trim().eq_ignore_ascii_case(name))
+        && !store
+          .group_chats
+          .iter()
+          .any(|g| g.members.iter().any(|m| m.uuid == a.uuid))
+    }) {
+      store.accounts[idx].alias = alias.to_string();
+      store.accounts[idx].avatar_url = Some(avatar.to_string());
+      store.accounts[idx].auto_alias = false;
+      AccountKey {
+        provider_id: ProviderId::muse(),
+        uuid: store.accounts[idx].uuid.clone(),
+      }
+    } else {
+      store
+        .accounts
+        .push(nazarick_seed_account(uuid, alias, avatar));
+      AccountKey {
+        provider_id: ProviderId::muse(),
+        uuid: uuid.to_string(),
+      }
+    };
+    let group = &mut store.group_chats[group_idx];
+    if !group.members.iter().any(|m| m.uuid == key.uuid) {
+      group.members.push(key.clone());
+      changed = true;
+    }
+    if !group.member_roles.iter().any(|r| r.member.uuid == key.uuid) {
+      group.member_roles.push(GroupMemberRole {
+        member: key,
+        role: role.to_string(),
+        cue_agent_uid: None,
+      });
+      changed = true;
+    }
+  }
+  changed
 }
 
 pub struct LoadedAccountsStore {
@@ -2572,6 +2668,7 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
     }
   };
 
+  let dewan_changed = ensure_nazarick_dewan_members(&mut store);
   let conflicts = detect_conflicts(&store.accounts);
   if !conflicts.is_empty() {
     store.last_committed = None;
@@ -2582,7 +2679,7 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
     };
   }
 
-  if migrated {
+  if migrated || dewan_changed {
     if let Err(err) = save_store_atomic(path, &store) {
       return LoadedAccountsStore {
         store,

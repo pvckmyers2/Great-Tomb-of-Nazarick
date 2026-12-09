@@ -11544,3 +11544,50 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 /* Ikon pencarian aktif: emas/ungu Nazarick, bukan hijau bawaan */
 #group-search-toggle-btn.active,#direct-search-toggle-btn.active{color:#D4AF37!important;border-color:rgba(201,162,39,.85)!important;background:rgba(42,26,58,.75)!important}
 #group-search-toggle-btn.active svg,#direct-search-toggle-btn.active svg{color:#D4AF37!important}
+
+/* Bubble anggota Dewan: warna berbeda per anggota, palet hitam-emas-gading-ungu tua, teks kontras */
+.group-msg.member-pandora .group-bubble{background:linear-gradient(180deg,#2A1A3A,#1B1029)!important;color:#F5E9C8!important;border:1px solid rgba(212,175,55,.55)!important;border-radius:18px!important}
+.group-msg.member-pandora .group-bubble *{color:#F5E9C8!important}
+.group-msg.member-pandora .group-msg-name{color:#E6C87E;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-pandora .group-bubble .group-pin-icon-btn{background:#3D2A63!important;color:#F2D98C!important;border:1px solid rgba(212,175,55,.6)!important}
+.group-msg.member-pandora .group-bubble .group-pin-icon-btn *{color:#F2D98C!important}
+.group-msg.member-sebas .group-bubble{background:linear-gradient(180deg,#14141C,#0B0B0E)!important;color:#F5F1E6!important;border:1px solid rgba(201,162,39,.5)!important;border-radius:18px!important}
+.group-msg.member-sebas .group-bubble *{color:#F5F1E6!important}
+.group-msg.member-sebas .group-msg-name{color:#D4AF37;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-sebas .group-bubble .group-pin-icon-btn{background:#26262F!important;color:#F2D98C!important;border:1px solid rgba(212,175,55,.55)!important}
+.group-msg.member-sebas .group-bubble .group-pin-icon-btn *{color:#F2D98C!important}
+.group-msg.member-titus .group-bubble{background:linear-gradient(180deg,#F5F1E6,#E9DFC4)!important;color:#241A12!important;border:1px solid rgba(160,124,32,.6)!important;border-radius:18px!important}
+.group-msg.member-titus .group-bubble *{color:#241A12!important}
+.group-msg.member-titus .group-msg-name{color:#7A5E1E;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-titus .group-bubble .group-pin-icon-btn{background:#FFFDF4!important;color:#5C4712!important;border:1px solid rgba(160,124,32,.65)!important}
+.group-msg.member-titus .group-bubble .group-pin-icon-btn *{color:#5C4712!important}
+.group-msg.member-aura .group-bubble{background:linear-gradient(180deg,#3A2A60,#241840)!important;color:#FFFFFF!important;border:1px solid rgba(212,175,55,.5)!important;border-radius:18px!important}
+.group-msg.member-aura .group-bubble *{color:#FFFFFF!important}
+.group-msg.member-aura .group-msg-name{color:#C9A8FF;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-aura .group-bubble .group-pin-icon-btn{background:#4A357A!important;color:#FFE9A8!important;border:1px solid rgba(212,175,55,.6)!important}
+.group-msg.member-aura .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}
+.group-msg.member-mare .group-bubble{background:linear-gradient(180deg,#241840,#171126)!important;color:#E4DBFF!important;border:1px solid rgba(150,120,220,.5)!important;border-radius:18px!important}
+.group-msg.member-mare .group-bubble *{color:#E4DBFF!important}
+.group-msg.member-mare .group-msg-name{color:#B79CFF;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-mare .group-bubble .group-pin-icon-btn{background:#3D2A63!important;color:#F2D98C!important;border:1px solid rgba(212,175,55,.55)!important}
+.group-msg.member-mare .group-bubble .group-pin-icon-btn *{color:#F2D98C!important}
+.group-msg.member-cocytus .group-bubble{background:linear-gradient(180deg,#101018,#0B0B0E)!important;color:#EDE8FF!important;border:1px solid rgba(122,84,180,.65)!important;border-radius:18px!important}
+.group-msg.member-cocytus .group-bubble *{color:#EDE8FF!important}
+.group-msg.member-cocytus .group-msg-name{color:#D4AF37;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-cocytus .group-bubble .group-pin-icon-btn{background:#26262F!important;color:#F2D98C!important;border:1px solid rgba(150,120,220,.6)!important}
+.group-msg.member-cocytus .group-bubble .group-pin-icon-btn *{color:#F2D98C!important}
+.group-msg.member-shalltear .group-bubble{background:linear-gradient(180deg,#33204A,#1E1230)!important;color:#FFF4E0!important;border:1px solid rgba(212,175,55,.6)!important;border-radius:18px!important}
+.group-msg.member-shalltear .group-bubble *{color:#FFF4E0!important}
+.group-msg.member-shalltear .group-msg-name{color:#E6C87E;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-shalltear .group-bubble .group-pin-icon-btn{background:#453064!important;color:#FFE9A8!important;border:1px solid rgba(212,175,55,.65)!important}
+.group-msg.member-shalltear .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}
+.group-msg.member-yuri .group-bubble{background:linear-gradient(180deg,#FFFBEB,#F1E8D2)!important;color:#1C1910!important;border:1px solid rgba(122,84,180,.55)!important;border-radius:18px!important}
+.group-msg.member-yuri .group-bubble *{color:#1C1910!important}
+.group-msg.member-yuri .group-msg-name{color:#5C4712;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-yuri .group-bubble .group-pin-icon-btn{background:#FFFDF4!important;color:#4A357A!important;border:1px solid rgba(122,84,180,.6)!important}
+.group-msg.member-yuri .group-bubble .group-pin-icon-btn *{color:#4A357A!important}
+.group-msg.member-cz .group-bubble{background:linear-gradient(180deg,#1B1430,#100C1E)!important;color:#F2D98C!important;border:1px solid rgba(201,162,39,.65)!important;border-radius:18px!important}
+.group-msg.member-cz .group-bubble *{color:#F2D98C!important}
+.group-msg.member-cz .group-msg-name{color:#D4AF37;font-family:Cinzel,serif;letter-spacing:.07em;text-transform:uppercase}
+.group-msg.member-cz .group-bubble .group-pin-icon-btn{background:#2E2150!important;color:#FFE9A8!important;border:1px solid rgba(212,175,55,.65)!important}
+.group-msg.member-cz .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}
