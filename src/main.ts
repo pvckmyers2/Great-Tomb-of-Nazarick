@@ -9510,8 +9510,6 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
         <div id="direct-slash-menu" class="group-mention-menu slash-menu" hidden></div>
         <div class="group-input-row">
           <button id="direct-attach-btn" class="btn direct-attach-btn" type="button" title="${escapeHtml(attachTitle)}" ${cueDirectSending ? "disabled" : ""}>+</button>
-          <button id="direct-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("管理 / 插入 Prompt 模板（输入 / 也可呼出）")}">${ICON_TEMPLATE}</button>
-          <button id="direct-note-btn" class="btn direct-attach-btn" type="button" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>
           <textarea
             id="cue-direct-input"
             class="group-chat-input"
@@ -11420,8 +11418,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <input id="group-file-input" type="file" multiple hidden />
           <div class="group-input-row">
             <button id="group-attach-btn" class="btn direct-attach-btn" type="button" title="${tHtml("添加图片、视频或文件（支持拖拽与粘贴，单次最多 3 个，单文件 ≤ 20MB）")}" ${groupSending ? "disabled" : ""}>+</button>
-            <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
-            <button id="group-note-btn" class="btn direct-attach-btn" type="button" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>
             <textarea
               id="group-chat-input"
               class="group-chat-input"
