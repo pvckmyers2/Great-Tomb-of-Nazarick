@@ -20,6 +20,7 @@ const code = src.slice(a, b)
   .replace(/function nazProgressProjects\(tasks: NazTaskEntry\[\], closedIds: string\[\] = \[\]\): NazProgressProject\[\]/g, "function nazProgressProjects(tasks, closedIds = [])")
   .replace(/\(s: NazProgressStatus\)/g, "(s)")
   .replace(/const seed: NazProgressProject =/g, "const seed =")
+  .replace(/const seedTujuanPesan: NazProgressProject =/g, "const seedTujuanPesan =")
   .replace(/const others = new Map<string, NazProgressProject>\(\);/g, "const others = new Map();");
 const { nazProgressProjects, nazProgressPercent, NAZ_PROGRESS_STATUS_LABELS } = new Function(
   "nazTaskStatus", "nazIsRealTaskEntry", "nazTaskAssignees", "nazTaskContentSummary", "nazTaskDecisionSource",
@@ -35,21 +36,42 @@ const { nazProgressProjects, nazProgressPercent, NAZ_PROGRESS_STATUS_LABELS } = 
 assert.deepEqual(Object.values(NAZ_PROGRESS_STATUS_LABELS),
   ["Belum mulai", "Sedang dikerjakan", "Menunggu bukti", "Selesai"]);
 
-// Kartu contoh PR ARSIP/TUGAS: koordinator Albedo, lima sub-tugas resmi,
-// hanya Demiurge Menunggu bukti (commit 8fc66e8), sisanya belum terbukti.
+// Jembatan log: status resmi Albedo 01:41 tampil di kartu PR ARSIP/TUGAS
+// (5 dari 5 Selesai), dan kartu PR Tujuan Pesan (pembagian 01:45) terbuka.
 const seedOnly = nazProgressProjects([]);
-assert.equal(seedOnly.length, 1);
+assert.equal(seedOnly.length, 2);
 assert.equal(seedOnly[0].name, "PR ARSIP/TUGAS");
 assert.equal(seedOnly[0].coordinator, "Albedo");
 assert.deepEqual(seedOnly[0].subtasks.map((x) => x.member),
   ["Titus Annaeus Secundus", "Demiurge", "Yuri Alpha", "CZ", "Sebas Tian"]);
-assert.equal(seedOnly[0].subtasks[1].status, "menunggu-bukti");
+assert(seedOnly[0].subtasks.every((x) => x.status === "selesai"), "status resmi 5 dari 5 harus tampil");
+assert.equal(nazProgressPercent(5, seedOnly[0].subtasks.length), 100);
 assert(seedOnly[0].subtasks[1].evidenceUrl.endsWith("/commit/8fc66e8"));
-assert(seedOnly[0].subtasks.filter((x) => x.status === "selesai").length === 0,
-  "tidak boleh mengarang sub-tugas selesai");
-// Cap update mengikuti waktu status terbaru (laporan Demiurge 00:54),
-// bukan waktu seed/kartu dibuat (00:59).
-assert.equal(seedOnly[0].updatedAtMs, Date.parse("2026-12-10T00:54:00+07:00"));
+// Cap update mengikuti penetapan resmi 01:41, bukan laporan lama 00:54.
+assert.equal(seedOnly[0].updatedAtMs, Date.parse("2026-12-10T01:41:00+07:00"));
+const tujuan = seedOnly[1];
+assert.equal(tujuan.name, "PR Tujuan Pesan");
+assert.equal(tujuan.coordinator, "Albedo");
+assert.deepEqual(tujuan.subtasks.map((x) => [x.member, x.status]), [
+  ["Demiurge", "menunggu-bukti"],
+  ["Titus Annaeus Secundus", "selesai"],
+  ["CZ", "belum-mulai"],
+  ["Yuri Alpha", "belum-mulai"],
+  ["Sebas Tian", "belum-mulai"],
+], "yang belum terbukti tidak dikarang selesai");
+assert(tujuan.subtasks[0].evidenceUrl.endsWith("/commit/666f07e"));
+assert.equal(tujuan.subtasks[1].updatedAtMs, Date.parse("2026-12-10T01:46:00+07:00"));
+// Tahan reset status lama dan refresh: tugas lokal basi tidak menurunkan
+// status resmi, dan memanggil ulang menghasilkan kartu yang sama.
+const basi = ["Titus Annaeus Secundus", "Demiurge", "Yuri Alpha", "CZ", "Sebas Tian"].map((member) => ({
+  text: `${member}: kerjakan PR ARSIP/TUGAS`, members: [member], status: "belum-mulai",
+  createdAtMs: Date.parse("2026-12-10T00:54:00+07:00"), summary: "Kerjakan PR ARSIP/TUGAS",
+}));
+for (let i = 0; i < 2; i++) {
+  const refreshed = nazProgressProjects(basi);
+  assert(refreshed[0].subtasks.every((x) => x.status === "selesai"), "reset lama tidak boleh menurunkan status resmi");
+  assert.equal(refreshed[0].updatedAtMs, Date.parse("2026-12-10T01:41:00+07:00"));
+}
 
 // Laporan anggota memperbarui kartu contoh; penugasan lain jadi kartu sendiri.
 const projects = nazProgressProjects([
@@ -60,8 +82,8 @@ const projects = nazProgressProjects([
     evidenceUrl: "https://example.com/bukti" },
   { text: "penjelasan contoh bukan tugas", real: false, members: ["Demiurge"], status: "selesai-terverifikasi" },
 ]);
-assert.equal(projects[0].subtasks.find((x) => x.member === "CZ").status, "sedang-dikerjakan");
-assert(projects[0].updatedAtMs >= Date.parse("2026-12-10T01:10:00+07:00"));
+assert.equal(projects[0].subtasks.find((x) => x.member === "CZ").status, "selesai");
+assert.equal(projects[0].updatedAtMs, Date.parse("2026-12-10T01:41:00+07:00"));
 const video = projects.find((p) => p.name === "PR Video");
 assert(video, "kartu PR lain harus terbentuk dari penugasan nyata");
 assert.equal(video.subtasks[0].status, "selesai");
@@ -92,7 +114,7 @@ const tampungan = nazProgressProjects([
   { text: "Demiurge: periksa sesuatu", members: ["Demiurge"], status: "berjalan", summary: "Periksa sesuatu" },
   { text: "CZ: cek PR Video", members: ["CZ"], status: "berjalan", summary: "Cek PR Video" },
 ]);
-assert.equal(tampungan.length, 1, "tanpa pembagian resmi Albedo tidak ada kartu baru");
+assert.equal(tampungan.length, 2, "tanpa pembagian resmi Albedo tidak ada kartu baru selain kartu log");
 assert(!tampungan.some((x) => x.name === "Penugasan Dewan Nazarick"));
 const dobel = nazProgressProjects([
   { text: "CZ: periksa kartu PR Uji", members: ["CZ"], status: "berjalan", createdBy: "Albedo", summary: "Periksa kartu PR Uji" },
@@ -100,7 +122,8 @@ const dobel = nazProgressProjects([
 ]).find((x) => x.name === "PR Uji");
 assert.equal(dobel.subtasks.length, 1, "teks sama jangan dobel atas nama dua orang");
 assert.equal(dobel.subtasks[0].status, "selesai");
-assert.equal(nazProgressProjects([], ["pr-arsip-tugas"]).length, 0, "Tutup kartu memensiunkan kartu dari daftar aktif");
+assert.equal(nazProgressProjects([], ["pr-arsip-tugas"]).length, 1, "Tutup kartu memensiunkan kartu dari daftar aktif");
+assert.equal(nazProgressProjects([], ["pr-arsip-tugas", "pr-tujuan-pesan"]).length, 0);
 
 // Menu sejajar RUANG/ANGGOTA/TUGAS/ARSIP dan hanya untuk mengecek.
 for (const needle of ['data-mobile-tab="progress"', ">PROGRES</span>", "PROGRES NAZARICK",

@@ -9235,34 +9235,59 @@ function nazCloseProgressCard(id: string): void {
     if (!ids.includes(id)) localStorage.setItem("nazarick_progress_closed", JSON.stringify([...ids, id])); } catch {}
 }
 function nazProgressProjects(tasks: NazTaskEntry[], closedIds: string[] = []): NazProgressProject[] {
-  // Kartu contoh PR ARSIP/TUGAS sesuai pembagian resmi Albedo 00:49 WIB.
+  // Jembatan log-keputusan.md ke PROGRES (penugasan Albedo 01:56 WIB):
+  // status resmi yang ditetapkan Albedo di log menjadi lantai kartu.
+  // Penggabungan dari tugas lokal hanya boleh menaikkan status/cap waktu,
+  // jadi reset status lama dan refresh tidak menurunkannya lagi.
   // Status yang belum terbukti tidak dikarang selesai.
+  const resmiArsipTugasMs = Date.parse("2026-12-10T01:41:00+07:00");
   const seed: NazProgressProject = {
     id: "pr-arsip-tugas",
     name: "PR ARSIP/TUGAS",
     coordinator: "Albedo",
     updatedAtMs: 0,
     subtasks: [
-      { member: "Titus Annaeus Secundus", task: "Siapkan contoh entri ARSIP utuh hasil kurasi dan periksa isi ARSIP", status: "belum-mulai" },
-      { member: "Demiurge", task: "Rancang dan bangun perbaikan ARSIP/TUGAS di app", status: "menunggu-bukti",
-        updatedAtMs: Date.parse("2026-12-10T00:54:00+07:00"),
+      { member: "Titus Annaeus Secundus", task: "Siapkan contoh entri ARSIP utuh hasil kurasi dan periksa isi ARSIP", status: "selesai", updatedAtMs: resmiArsipTugasMs },
+      { member: "Demiurge", task: "Rancang dan bangun perbaikan ARSIP/TUGAS di app", status: "selesai",
+        updatedAtMs: resmiArsipTugasMs,
         evidenceUrl: "https://github.com/pvckmyers2/Great-Tomb-of-Nazarick/commit/8fc66e8" },
-      { member: "Yuri Alpha", task: "Catat pelaksanaan PR di notulen dan siapkan daftar entri yang perlu dikurasi", status: "belum-mulai" },
-      { member: "CZ", task: "Periksa teknis tampilan kartu TUGAS dan entri ARSIP", status: "belum-mulai" },
-      { member: "Sebas Tian", task: "Uji tampilan ARSIP/TUGAS di perangkat dengan tangkapan layar sebagai bukti", status: "belum-mulai" },
+      { member: "Yuri Alpha", task: "Catat pelaksanaan PR di notulen dan siapkan daftar entri yang perlu dikurasi", status: "selesai", updatedAtMs: resmiArsipTugasMs },
+      { member: "CZ", task: "Periksa teknis tampilan kartu TUGAS dan entri ARSIP", status: "selesai", updatedAtMs: resmiArsipTugasMs },
+      { member: "Sebas Tian", task: "Uji tampilan ARSIP/TUGAS di perangkat dengan tangkapan layar sebagai bukti", status: "selesai", updatedAtMs: resmiArsipTugasMs },
     ],
   };
+  // Kartu PR Tujuan Pesan sesuai pembagian resmi Albedo 01:45 WIB.
+  const seedTujuanPesan: NazProgressProject = {
+    id: "pr-tujuan-pesan",
+    name: "PR Tujuan Pesan",
+    coordinator: "Albedo",
+    updatedAtMs: 0,
+    subtasks: [
+      { member: "Demiurge", task: "Bangun perbaikan tujuan pesan: kunci prompt relay ke utas tetap tersimpan tiap anggota dan verifikasi sebelum kirim", status: "menunggu-bukti",
+        updatedAtMs: Date.parse("2026-12-10T01:50:00+07:00"),
+        evidenceUrl: "https://github.com/pvckmyers2/Great-Tomb-of-Nazarick/commit/666f07e" },
+      { member: "Titus Annaeus Secundus", task: "Periksa pemetaan utas tetap tiap anggota", status: "selesai",
+        updatedAtMs: Date.parse("2026-12-10T01:46:00+07:00") },
+      { member: "CZ", task: "Periksa teknis perbaikan tujuan pesan", status: "belum-mulai" },
+      { member: "Yuri Alpha", task: "Catat pelaksanaan PR Tujuan Pesan di notulen", status: "belum-mulai" },
+      { member: "Sebas Tian", task: "Uji tujuan pesan di perangkat dengan tangkapan layar sebagai bukti", status: "belum-mulai" },
+    ],
+  };
+  const seeds = [seed, seedTujuanPesan];
   const rank = (s: NazProgressStatus) => NAZ_PROGRESS_STATUSES.indexOf(s);
   const real = tasks.filter(nazIsRealTaskEntry);
   const others = new Map<string, NazProgressProject>();
   for (const it of real) {
     const updated = nazTaskStatusUpdatedAtMs(it);
     const evidence = it.evidenceUrl?.trim() || it.text.match(/https?:\/\/[^\s)]+/)?.[0]?.replace(/[.,;]+$/, "");
-    // Laporan/penugasan PR ARSIP/TUGAS memperbarui kartu contoh di atas.
-    if (/PR\s+ARSIP|ARSIP\s*\/\s*TUGAS|kurasi\s+ARSIP|entri\s+utuh/i.test(it.text)) {
-      const seedMember = nazTaskAssignees(it).find((member) => seed.subtasks.some((x) => x.member === member));
+    // Laporan/penugasan PR resmi memperbarui kartu log di atas.
+    const seedTarget = /tujuan\s+pesan|utas\s+tetap|pemetaan\s+utas/i.test(it.text)
+      ? seedTujuanPesan
+      : /PR\s+ARSIP|ARSIP\s*\/\s*TUGAS|kurasi\s+ARSIP|entri\s+utuh/i.test(it.text) ? seed : null;
+    if (seedTarget) {
+      const seedMember = nazTaskAssignees(it).find((member) => seedTarget.subtasks.some((x) => x.member === member));
       for (const member of seedMember ? [seedMember] : []) {
-        const sub = seed.subtasks.find((x) => x.member === member);
+        const sub = seedTarget.subtasks.find((x) => x.member === member);
         if (!sub) continue;
         const st = nazProgressStatusOf(it);
         if (rank(st) > rank(sub.status)) sub.status = st;
@@ -9300,11 +9325,11 @@ function nazProgressProjects(tasks: NazTaskEntry[], closedIds: string[] = []): N
         task: taskText, status: nazProgressStatusOf(it), evidenceUrl: evidence, updatedAtMs: updated });
     }
   }
-  for (const project of [seed, ...others.values()]) {
+  for (const project of [...seeds, ...others.values()]) {
     project.updatedAtMs = Math.max(0, ...project.subtasks.map((x) => x.updatedAtMs ?? 0));
   }
   const closed = new Set(closedIds);
-  return [seed, ...[...others.values()].sort((a, b) => b.updatedAtMs - a.updatedAtMs)]
+  return [...seeds, ...[...others.values()].sort((a, b) => b.updatedAtMs - a.updatedAtMs)]
     .filter((project) => !closed.has(project.id));
 }
 function renderMobileNazProgressTab(state: ManagerSnapshot): string {
