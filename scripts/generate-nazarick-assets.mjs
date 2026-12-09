@@ -145,6 +145,7 @@ save("public/avatars/demiurge.png", png(256, 256, monogram("D", [12, 10, 24, 255
 save("public/avatars/pandora.png", png(256, 256, monogram("P", [42, 26, 58, 255], GOLD, GOLD)));
 save("public/avatars/sebas.png", png(256, 256, monogram("S", [11, 11, 14, 255], WHITE, GOLD)));
 save("public/avatars/titus.png", png(256, 256, monogram("T", [245, 241, 230, 255], [42, 26, 58, 255], GOLD)));
+save("public/avatars/aura-mare.png", png(256, 256, monogram("A", [42, 26, 58, 255], WHITE, GOLD)));
 save("public/avatars/aura.png", png(256, 256, monogram("A", [58, 42, 96, 255], WHITE, GOLD)));
 save("public/avatars/mare.png", png(256, 256, monogram("M", [24, 20, 44, 255], [184, 156, 255, 255], GOLD)));
 save("public/avatars/cocytus.png", png(256, 256, monogram("C", [11, 11, 14, 255], GOLD, PURPLE)));

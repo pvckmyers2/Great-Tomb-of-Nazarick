@@ -4120,6 +4120,7 @@ const NAZARICK_MEMBER_UI: Record<string, { cls: string; title: string; avatar: s
   "Pandora's Actor": { cls: "member-pandora", title: "PERBENDAHARAAN", avatar: "/avatars/pandora.png" },
   "Sebas Tian": { cls: "member-sebas", title: "URUSAN LUAR", avatar: "/avatars/sebas.png" },
   "Titus Annaeus Secundus": { cls: "member-titus", title: "PUSTAKAWAN", avatar: "/avatars/titus.png" },
+  "Aura & Mare": { cls: "member-aura-mare", title: "LANTAI 6", avatar: "/avatars/aura-mare.png" },
   "Aura Bella Fiora": { cls: "member-aura", title: "LANTAI 6", avatar: "/avatars/aura.png" },
   "Mare Bello Fiore": { cls: "member-mare", title: "LANTAI 6", avatar: "/avatars/mare.png" },
   "Cocytus": { cls: "member-cocytus", title: "LANTAI 5", avatar: "/avatars/cocytus.png" },

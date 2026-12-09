@@ -984,8 +984,7 @@ pub const NAZARICK_MEMBERS: &[(&str, &str, &str, &str)] = &[
   ("9a9d09a3-0000-4000-8000-000000000003", "Pandora's Actor", "/avatars/pandora.png", "Penjaga Perbendaharaan Nazarick"),
   ("5eba5004-0000-4000-8000-000000000004", "Sebas Tian", "/avatars/sebas.png", "Eksekutor Lapangan, Urusan Luar, pengawas Pleiades"),
   ("71705005-0000-4000-8000-000000000005", "Titus Annaeus Secundus", "/avatars/titus.png", "Kepala Pustakawan Ashurbanipal, penjaga arsip Dewan"),
-  ("a09a0006-0000-4000-8000-000000000006", "Aura Bella Fiora", "/avatars/aura.png", "Penjaga Lantai 6, pengintai dan pengelola makhluk"),
-  ("9a9e0007-0000-4000-8000-000000000007", "Mare Bello Fiore", "/avatars/mare.png", "Penjaga Lantai 6, pengintai dan pengelola makhluk"),
+  ("a09a0006-0000-4000-8000-000000000006", "Aura & Mare", "/avatars/aura-mare.png", "Penjaga Lantai 6, pengintai dan pengelola makhluk"),
   ("c0c97008-0000-4000-8000-000000000008", "Cocytus", "/avatars/cocytus.png", "Penjaga Lantai 5, Komandan Pelatihan dan Pertahanan Inti"),
   ("5a11ea09-0000-4000-8000-000000000009", "Shalltear Bloodfallen", "/avatars/shalltear.png", "Komandan Keamanan dan Penegakan"),
   ("901a0010-0000-4000-8000-000000000010", "Yuri Alpha", "/avatars/yuri.png", "Pleiades, notulen dan arsip Dewan"),
@@ -1051,19 +1050,19 @@ impl Default for AccountsStoreFile {
       .collect();
     // Ruang Pleiades: Sebas Tian (pengawas) + Yuri Alpha + CZ (penghubung
     // Meja Dewan) + empat maid lainnya. Indeks mengikuti NAZARICK_MEMBERS:
-    // Sebas Tian = 3, Yuri Alpha = 9, CZ = 10.
+    // Sebas Tian = 3, Yuri Alpha = 8, CZ = 9.
     let pleiades_room_members: Vec<AccountKey> = vec![
       keys[3].clone(),
+      keys[8].clone(),
       keys[9].clone(),
-      keys[10].clone(),
     ]
     .into_iter()
     .chain(pleiades_keys.iter().cloned())
     .collect();
     let pleiades_room_roles: Vec<GroupMemberRole> = vec![
       (keys[3].clone(), NAZARICK_MEMBERS[3].3),
+      (keys[8].clone(), NAZARICK_MEMBERS[8].3),
       (keys[9].clone(), NAZARICK_MEMBERS[9].3),
-      (keys[10].clone(), NAZARICK_MEMBERS[10].3),
     ]
     .into_iter()
     .chain(
@@ -1093,7 +1092,7 @@ impl Default for AccountsStoreFile {
         members: keys.clone(),
         created_at_ms: 0,
         messages: Vec::new(),
-        shared_context: "Meja Dewan Nazarick bersama Salim-sama. Albedo adalah Overseer dan koordinator; Demiurge Penjaga Lantai 7 dan ahli strategi; Pandora's Actor penjaga perbendaharaan; Sebas Tian urusan luar dan pengawas Pleiades; Titus Annaeus Secundus Kepala Pustakawan Ashurbanipal; Aura Bella Fiora dan Mare Bello Fiore Penjaga Lantai 6; Cocytus Penjaga Lantai 5; Shalltear Bloodfallen Komandan Keamanan dan Penegakan; Yuri Alpha dan CZ anggota Pleiades. Gunakan Bahasa Indonesia yang sopan, panggil user Salim-sama. Hanya anggota yang dipanggil dengan @nama yang menjawab, kecuali Salim-sama meminta semuanya.".to_string(),
+        shared_context: "Meja Dewan Nazarick bersama Salim-sama. Albedo adalah Overseer dan koordinator; Demiurge Penjaga Lantai 7 dan ahli strategi; Pandora's Actor penjaga perbendaharaan; Sebas Tian urusan luar dan pengawas Pleiades; Titus Annaeus Secundus Kepala Pustakawan Ashurbanipal; Aura & Mare satu akun bersama Penjaga Lantai 6; Cocytus Penjaga Lantai 5; Shalltear Bloodfallen Komandan Keamanan dan Penegakan; Yuri Alpha dan CZ anggota Pleiades. Gunakan Bahasa Indonesia yang sopan, panggil user Salim-sama. Hanya anggota yang dipanggil dengan @nama yang menjawab, kecuali Salim-sama meminta semuanya.".to_string(),
         shared_skills: Vec::new(),
         member_roles: NAZARICK_MEMBERS
           .iter()
@@ -1149,6 +1148,58 @@ pub fn ensure_nazarick_dewan_members(store: &mut AccountsStoreFile) -> bool {
     return false;
   };
   let mut changed = false;
+  // Aura dan Mare kini satu akun bersama "Aura & Mare" (perintah Salim-sama).
+  // Kotak yang sudah login dipertahankan sesinya: bila hanya Mare yang login,
+  // kotak Mare yang dipakai dan diganti namanya; bila keduanya login atau
+  // keduanya belum, kotak Aura yang dipertahankan. Kotak satunya dihapus
+  // dari daftar akun dan seluruh room agar tidak duplikat.
+  {
+    let find_slot = |store: &AccountsStoreFile, uuid: &str, names: &[&str]| {
+      store.accounts.iter().position(|a| {
+        a.provider_id == ProviderId::muse()
+          && (a.uuid == uuid
+            || names
+              .iter()
+              .any(|n| a.alias.trim().eq_ignore_ascii_case(n)))
+      })
+    };
+    let aura_idx = find_slot(
+      store,
+      "a09a0006-0000-4000-8000-000000000006",
+      &["Aura & Mare", "Aura Bella Fiora", "Aura"],
+    );
+    let mare_idx = find_slot(
+      store,
+      "9a9e0007-0000-4000-8000-000000000007",
+      &["Mare Bello Fiore", "Mare"],
+    );
+    if let (Some(ai), Some(mi)) = (aura_idx, mare_idx) {
+      if ai != mi {
+        let aura_logged_in = store.accounts[ai].auth_state == AuthState::Authenticated;
+        let mare_logged_in = store.accounts[mi].auth_state == AuthState::Authenticated;
+        let (keep_idx, drop_idx) = if mare_logged_in && !aura_logged_in {
+          (mi, ai)
+        } else {
+          (ai, mi)
+        };
+        let dropped_uuid = store.accounts[drop_idx].uuid.clone();
+        store.accounts[keep_idx].alias = "Aura & Mare".to_string();
+        store.accounts[keep_idx].avatar_url = Some("/avatars/aura-mare.png".to_string());
+        store.accounts.remove(drop_idx);
+        for group in store.group_chats.iter_mut() {
+          group.members.retain(|m| m.uuid != dropped_uuid);
+          group.member_roles.retain(|r| r.member.uuid != dropped_uuid);
+        }
+        changed = true;
+      }
+    } else if let Some(idx) = aura_idx.or(mare_idx) {
+      if store.accounts[idx].alias.trim() != "Aura & Mare" {
+        store.accounts[idx].alias = "Aura & Mare".to_string();
+        store.accounts[idx].avatar_url = Some("/avatars/aura-mare.png".to_string());
+        changed = true;
+      }
+    }
+  }
   let mut member_keys: Vec<AccountKey> = Vec::new();
   for (uuid, alias, avatar, _role) in NAZARICK_MEMBERS.iter() {
     // Kotak yang sudah ada dipakai apa adanya (UUID slot atau nama anggota,
@@ -1209,7 +1260,7 @@ pub fn ensure_nazarick_dewan_members(store: &mut AccountsStoreFile) -> bool {
   let group = &mut store.group_chats[group_idx];
   let mut ordered_members = member_keys.clone();
   for member in group.members.iter() {
-    // Empat maid Pleiades tidak duduk di Meja Dewan (tetap 11 anggota);
+    // Empat maid Pleiades tidak duduk di Meja Dewan (tetap 10 anggota);
     // Yuri Alpha dan CZ tetap sebagai penghubung.
     if pleiades_keys.iter().any(|k| k.uuid == member.uuid) {
       continue;
@@ -1233,19 +1284,19 @@ pub fn ensure_nazarick_dewan_members(store: &mut AccountsStoreFile) -> bool {
     }
   }
   // Ruang Pleiades sendiri: Sebas Tian + Yuri Alpha + CZ + empat maid.
-  // Indeks member_keys mengikuti NAZARICK_MEMBERS: Sebas = 3, Yuri = 9, CZ = 10.
+  // Indeks member_keys mengikuti NAZARICK_MEMBERS: Sebas = 3, Yuri = 8, CZ = 9.
   let pleiades_room_members: Vec<AccountKey> = vec![
     member_keys[3].clone(),
+    member_keys[8].clone(),
     member_keys[9].clone(),
-    member_keys[10].clone(),
   ]
   .into_iter()
   .chain(pleiades_keys.iter().cloned())
   .collect();
   let pleiades_room_roles: Vec<(AccountKey, &str)> = vec![
     (member_keys[3].clone(), NAZARICK_MEMBERS[3].3),
+    (member_keys[8].clone(), NAZARICK_MEMBERS[8].3),
     (member_keys[9].clone(), NAZARICK_MEMBERS[9].3),
-    (member_keys[10].clone(), NAZARICK_MEMBERS[10].3),
   ]
   .into_iter()
   .chain(
