@@ -47,6 +47,16 @@ const MAX_GROUP_MEMBERS: usize = 30;
 /// Salim-sama bila mencapai 12 giliran relay atau berulang tanpa kemajuan.
 /// Salim-sama bisa melanjutkannya dengan pesan baru.
 const A2A_RELAY_SAFEGUARD_TURNS: usize = 12;
+
+/// Instruksi arsip tersinkron khusus Titus: keputusan penting dicatat ke
+/// log bersama Drive agar Titus menjadi catatan Nazarick, bukan hanya arsip
+/// lokal di perangkat. Bila Drive belum terhubung di akun Titus, ia wajib
+/// menyatakan belum bisa mencatat dan tidak mengaku tersinkron.
+const TITUS_ARCHIVE_SYNC_INSTRUCTION: &str = "[Arsip Titus tersinkron]\nKhusus Titus Annaeus Secundus: bila dalam percakapan ini ada keputusan penting, kesepakatan, atau penyusunan akhir, catat keputusan itu ke file bersama Google Drive Desain Nazarick/dewan/log-keputusan.md. Baca dulu isi file itu, lalu tambahkan entri baru bertanggal di akhir, jangan menghapus atau menimpa isi lama. Setelah benar-benar tercatat, sebutkan dalam jawaban bahwa keputusan sudah dicatat di log-keputusan.md. Bila Google Drive tidak terhubung di akunmu atau file itu tidak bisa diakses, nyatakan dengan jujur bahwa kamu belum bisa mencatat ke Drive dan jangan mengaku sudah tersinkron. Jangan mengarang akses Drive.";
+
+/// Instruksi tugas resmi khusus Albedo sebagai koordinator: pembagian tugas
+/// dicatat ke log bersama Drive; jujur bila Drive belum terhubung.
+const ALBEDO_TASK_SYNC_INSTRUCTION: &str = "[Tugas resmi Albedo tersinkron]\nKhusus Albedo sebagai koordinator Dewan: bila kamu membagi tugas resmi atau memberi penugasan jelas kepada anggota Dewan, catat pembagian tugas itu ke file bersama Google Drive Desain Nazarick/dewan/log-keputusan.md. Baca dulu isi file itu, lalu tambahkan entri baru bertanggal di akhir, jangan menghapus atau menimpa isi lama. Setelah benar-benar tercatat, sebutkan dalam jawaban bahwa tugas sudah dicatat di log-keputusan.md. Bila Google Drive tidak terhubung di akunmu atau file itu tidak bisa diakses, nyatakan dengan jujur bahwa kamu belum bisa mencatat ke Drive dan jangan mengaku sudah tersinkron. Jangan mengarang akses Drive.";
 const REVIEW_INLINE_CHAR_LIMIT: usize = 1200;
 const REVIEW_FALLBACK_CHAR_LIMIT: usize = 4500;
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -27623,6 +27633,8 @@ impl SessionManager {
     out_lines.join("\n").chars().take(3000).collect()
   }
 
+
+
   async fn build_turn_prompt_for_member(
     &self,
     group_id: &str,
@@ -27648,6 +27660,12 @@ impl SessionManager {
       .filter_map(|m| Self::resolve_member_alias_locked(&locked, m).map(|a| (m.clone(), a)))
       .collect();
 
+    let is_titus = member_pairs
+      .iter()
+      .any(|(k, a)| k == member_key && a.to_lowercase().contains("titus"));
+    let is_albedo = member_pairs
+      .iter()
+      .any(|(k, a)| k == member_key && a.to_lowercase().contains("albedo"));
     let is_hark = member_key.provider_id.is_hark();
     let stripped_question = Self::strip_routing_mentions(raw_user_content, &member_pairs);
     let clean_question = if is_hark {
@@ -27730,6 +27748,12 @@ impl SessionManager {
       }
       if let Some(ref ns) = note_section {
         sys_sections.push(ns.clone());
+      }
+      if is_titus {
+        sys_sections.push(TITUS_ARCHIVE_SYNC_INSTRUCTION.to_string());
+      }
+      if is_albedo {
+        sys_sections.push(ALBEDO_TASK_SYNC_INSTRUCTION.to_string());
       }
 
       if sys_sections.is_empty() {
@@ -27847,6 +27871,12 @@ impl SessionManager {
       if let Some(ns) = note_section {
         sys_sections.push(ns);
       }
+    }
+    if is_titus {
+      sys_sections.push(TITUS_ARCHIVE_SYNC_INSTRUCTION.to_string());
+    }
+    if is_albedo {
+      sys_sections.push(ALBEDO_TASK_SYNC_INSTRUCTION.to_string());
     }
 
     let mut user_sections: Vec<String> = Vec::new();
