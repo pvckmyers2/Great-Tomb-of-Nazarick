@@ -359,6 +359,36 @@ pub async fn open_external_url(app: &AppHandle, url: &str) -> Result<(), String>
 }
 
 #[cfg(target_os = "android")]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveFileToDownloadsResponse {
+  saved_name: String,
+}
+
+#[cfg(target_os = "android")]
+pub async fn save_file_to_downloads(
+  app: &AppHandle,
+  filename: &str,
+  mime_type: &str,
+  data_base64: &str,
+) -> Result<String, String> {
+  let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
+  let resp: SaveFileToDownloadsResponse = bridge
+    .0
+    .run_mobile_plugin_async(
+      "saveFileToDownloads",
+      serde_json::json!({
+        "filename": filename,
+        "mimeType": mime_type,
+        "dataBase64": data_base64,
+      }),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+  Ok(resp.saved_name)
+}
+
+#[cfg(target_os = "android")]
 pub async fn open_auth_tab(app: &AppHandle, url: &str) -> Result<(), String> {
   let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
   bridge

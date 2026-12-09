@@ -2022,9 +2022,8 @@ const groupDrafts: Record<string, string> = {};
 const groupAttachedFiles: Record<string, DirectDraftAttachment[]> = {};
 const groupTargets: Record<string, AccountKey[]> = {};
 const groupAutoChannels: Record<string, string[]> = {};
-// Semua anggota on/off per ruang. Mention hanya lewat ketik @;
-// tidak ada chip mention/Otomatis, jadi tidak ada target tersembunyi.
-const groupAllMembersOff: Record<string, boolean> = {};
+// Target implisit dari mention: tanpa mention semua anggota, dengan
+// mention hanya yang disebut. Tidak ada tombol target Semua anggota.
 // Balasan bubble tertentu per ruang: prioritas penargetan 1 (22:11 WIB).
 type NazBubbleReply = { msgId: string; senderName: string; preview: string };
 const groupBubbleReply: Record<string, NazBubbleReply | null> = {};
@@ -8379,8 +8378,6 @@ function renderNazAlbedoBoard(state: ManagerSnapshot): string {
     const onlineCount = group.members.filter((key) => memberStatus(key).online).length;
     return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">${onlineCount}/${group.members.length} online</span></div>${rows}</div>`;
   };
-  const tasks = nazOfficialTaskList(nazTaskList()).filter((card) => card.status !== "selesai-terverifikasi");
-  const archiveCount = nazArchiveList().filter((e) => nazCurateArchivePoints(e.text, e.source, e.createdAtMs)).length;
   return `
     <section class="naz-board" aria-label="Papan Status Albedo">
       <div class="naz-board-head">
@@ -8390,13 +8387,6 @@ function renderNazAlbedoBoard(state: ManagerSnapshot): string {
       </div>
       ${groupSection("Dewan Nazarick", "Dewan Nazarick")}
       ${groupSection("Pleiades", "Pleiades")}
-      <div class="naz-board-group">
-        <div class="naz-board-group-head"><span>Tugas Dewan</span><span class="naz-board-count">${tasks.length} tugas</span></div>
-        ${tasks.length ? tasks.map((card) => `<div class="naz-board-row"><span class="naz-board-dot unknown"></span><span class="naz-board-task">${escapeHtml(card.content)} <span class="naz-board-quota">(${escapeHtml(NAZ_TASK_STATUS_LABELS[card.status])} • ${escapeHtml(card.assignee)})</span></span></div>`).join("") : `<div class="naz-board-empty">Belum ada catatan tugas resmi Albedo.</div>`}
-      </div>
-      <div class="naz-board-group naz-board-archive">
-        <div class="naz-board-group-head"><span>Arsip Keputusan Titus</span><span class="naz-board-count">${archiveCount} keputusan</span></div>
-      </div>
     </section>`;
 }
 
@@ -8653,6 +8643,49 @@ function nazAddArchive(text: string, source?: string, createdAtMs?: number, msgK
   nazSaveArchive(entries);
   if (msgKey) nazMarkArchiveSeen(msgKey);
   return true;
+}
+// Jembatan log-keputusan.md ke ARSIP (penugasan Albedo 2026-12-10 02:34 WIB):
+// entri resmi log menjadi lantai ARSIP seperti PROGRES, supaya keputusan yang
+// sudah tercatat resmi tetap tampil utuh walau data lokal beku/reset/refresh.
+// Isinya hanya entri resmi log (keputusan, pemutus, kapan, tindak lanjut),
+// bukan serokan chat. Entri lokal yang sama tidak ditampilkan dobel.
+function nazOfficialLogArchiveEntries(): NazArchiveEntry[] {
+  const entry = (id: string, at: string, decision: string, decider: string, follow: string): NazArchiveEntry => ({
+    id,
+    text: `Keputusan: ${decision}\nDiputuskan oleh: ${decider}\nKapan: 10 Desember 2026, ${at} WIB\nTindak lanjut: ${follow}`,
+    createdAtMs: Date.parse(`2026-12-10T${at}:00+07:00`),
+    source: "log-keputusan.md",
+    msgKey: id,
+  });
+  return [
+    entry("log-2026-12-10-0141", "01:41",
+      "PR ARSIP/TUGAS resmi ditutup dan kartu PR ARSIP/TUGAS menjadi 5 dari 5 (Titus Annaeus Secundus, Demiurge, Yuri Alpha, CZ, dan Sebas Tian Selesai); menu TUGAS hanya menampilkan catatan tugas resmi Albedo, dan catatan tugas resmi adalah tugas Albedo untuk mengisinya",
+      "Salim-sama, dicatat Albedo",
+      "Albedo mengisi catatan tugas resmi; app tetap belum dinyatakan selesai dan keputusan akhir tetap di Salim-sama"),
+    entry("log-2026-12-10-0146", "01:46",
+      "Pemetaan utas Titus terverifikasi: judul \u201cTitus \u2014 Dewan Nazarick\u201d, ID utas 00b76c1a-e7a3-4240-9dd1-14743e3b5c69; utas itulah yang dikunci aplikasi untuk akun Titus dan yang dipakai langkah verifikasi sebelum kirim, sedangkan pemetaan utas tetap sembilan anggota lain belum ada di arsip",
+      "Titus Annaeus Secundus melaporkan, dicatat Albedo",
+      "Demiurge menarik tabel pemetaan lengkap judul/ID utas tetap tiap anggota dari sisi perangkat/app dan menyerahkannya ke Titus; Titus mencatatnya sebagai tabel resmi di arsip"),
+    entry("log-2026-12-10-0152", "01:52",
+      "Aturan tetap rekap penutup sesi: rekap resmi selalu dicatat Albedo di log-keputusan.md sebagai sumber yang dibaca Titus untuk arsip, dan akhir bubble rekap penutup diakhiri dengan @Titus supaya dia dapat giliran mencatat dan mengesahkan langsung di utasnya",
+      "Salim-sama, dicatat Albedo",
+      "Berlaku untuk setiap penutupan PR/sesi, bukan hanya PR tujuan pesan"),
+    entry("log-2026-12-10-0225", "02:25",
+      "Uji PR Tujuan Pesan build ec95dfb BELUM LOLOS: dua tes mention Titus pukul 02:18 dan 02:21 WIB prompt relay-nya tetap mendarat di chat utama, bukan di utas \u201cTitus \u2014 Dewan Nazarick\u201d, aplikasi tidak menavigasi ke utas itu sebelum mengetik, dan pengaman jangan mengetik serta laporkan gagal secara terlihat tidak jalan",
+      "Salim-sama melaporkan, dicatat Albedo",
+      "Demiurge memeriksa langkah navigasi dan verifikasi utas serta nilai utas tujuan tersimpan akun Titus; Titus mencatat hasil uji di arsip, Yuri Alpha mencatatnya di notulen, dan Sebas Tian menyiapkan uji ulang di perangkat sesudah perbaikan; ukuran lolosnya prompt Titus terbukti mendarat di utas \u201cTitus \u2014 Dewan Nazarick\u201d"),
+  ];
+}
+function nazArchiveMergedList(local: NazArchiveEntry[]): NazArchiveEntry[] {
+  const official = nazOfficialLogArchiveEntries();
+  const officialIds = new Set(official.map((e) => e.id));
+  const officialKeys = new Set(official.map((e) => e.msgKey).filter(Boolean));
+  const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const officialText = new Set(official.map((e) => norm(e.text)));
+  const rest = local.filter((e) => !officialIds.has(e.id)
+    && !(e.msgKey && officialKeys.has(e.msgKey))
+    && !officialText.has(norm(e.text)));
+  return [...official, ...rest].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
 }
 // Arsip otomatis Titus: hanya pesan selesai yang jelas berisi keputusan/
 // kesepakatan/penyusunan akhir/ringkasan menunggu keputusan. Obrolan biasa
@@ -9263,9 +9296,9 @@ function nazProgressProjects(tasks: NazTaskEntry[], closedIds: string[] = []): N
     coordinator: "Albedo",
     updatedAtMs: 0,
     subtasks: [
-      { member: "Demiurge", task: "Bangun perbaikan tujuan pesan: kunci prompt relay ke utas tetap tersimpan tiap anggota dan verifikasi sebelum kirim", status: "menunggu-bukti",
-        updatedAtMs: Date.parse("2026-12-10T01:50:00+07:00"),
-        evidenceUrl: "https://github.com/pvckmyers2/Great-Tomb-of-Nazarick/commit/666f07e" },
+      { member: "Demiurge", task: "Perbaiki tujuan pesan sesudah uji BELUM LOLOS: periksa navigasi dan verifikasi utas serta nilai utas tersimpan akun Titus", status: "menunggu-bukti",
+        updatedAtMs: Date.parse("2026-12-10T02:27:00+07:00"),
+        evidenceUrl: "https://github.com/pvckmyers2/Great-Tomb-of-Nazarick/commit/f053e1e" },
       { member: "Titus Annaeus Secundus", task: "Periksa pemetaan utas tetap tiap anggota", status: "selesai",
         updatedAtMs: Date.parse("2026-12-10T01:46:00+07:00") },
       { member: "CZ", task: "Periksa teknis perbaikan tujuan pesan", status: "belum-mulai" },
@@ -9273,7 +9306,43 @@ function nazProgressProjects(tasks: NazTaskEntry[], closedIds: string[] = []): N
       { member: "Sebas Tian", task: "Uji tujuan pesan di perangkat dengan tangkapan layar sebagai bukti", status: "belum-mulai" },
     ],
   };
-  const seeds = [seed, seedTujuanPesan];
+// Kartu pekerjaan terbuka wajib tampil di PROGRES (penugasan Albedo
+  // 2026-12-10 02:34 WIB): jembatan ARSIP dan paket bug Titus menyusul.
+  // Isi paket bug menunggu Titus; tidak dikarang bug atau selesai.
+  const seedJembatanArsip: NazProgressProject = {
+    id: "pr-jembatan-arsip",
+    name: "PR Jembatan ARSIP",
+    coordinator: "Albedo",
+    updatedAtMs: 0,
+    subtasks: [
+      { member: "Demiurge", task: "Sambungkan jembatan ARSIP seperti PROGRES agar keputusan resmi log tampil utuh di app", status: "sedang-dikerjakan",
+        updatedAtMs: Date.parse("2026-12-10T02:34:00+07:00") },
+      { member: "Titus Annaeus Secundus", task: "Periksa kesesuaian isi ARSIP dengan log-keputusan.md setelah jembatan tersambung", status: "belum-mulai" },
+      { member: "Yuri Alpha", task: "Catat penugasan jembatan ARSIP di notulen", status: "belum-mulai" },
+      { member: "Sebas Tian", task: "Uji ARSIP di perangkat sesudah perbaikan dengan tangkapan layar sebagai bukti", status: "belum-mulai" },
+    ],
+  };
+  const seedPaketBugTitus: NazProgressProject = {
+    id: "pr-paket-bug-titus",
+    name: "PR Paket Bug Titus",
+    coordinator: "Albedo",
+    updatedAtMs: 0,
+    subtasks: [
+      { member: "Titus Annaeus Secundus", task: "Sampaikan paket bug lima item", status: "selesai",
+        updatedAtMs: Date.parse("2026-12-10T02:35:00+07:00") },
+      { member: "Demiurge", task: "Perbaiki unduh file yang gagal (Saving to Downloads is not supported on this platform)", status: "sedang-dikerjakan",
+        updatedAtMs: Date.parse("2026-12-10T02:35:00+07:00") },
+      { member: "Demiurge", task: "Beri jalan tutup/kembali pada tautan Bukti PROGRES agar tidak menjebak halaman commit GitHub", status: "sedang-dikerjakan",
+        updatedAtMs: Date.parse("2026-12-10T02:35:00+07:00") },
+      { member: "Demiurge", task: "Hapus blok dobel halaman Anggota: ringkasan Tugas Dewan dan Arsip Keputusan Titus", status: "sedang-dikerjakan",
+        updatedAtMs: Date.parse("2026-12-10T02:35:00+07:00") },
+      { member: "Demiurge", task: "Hapus tombol target Semua anggota; target implisit dari mention", status: "sedang-dikerjakan",
+        updatedAtMs: Date.parse("2026-12-10T02:35:00+07:00") },
+      { member: "Demiurge", task: "Rangkuman penutup tidak menutup sebelum semua yang ditugasi mengirim atau dinyatakan nyangkut menurut aturan 2 menit", status: "sedang-dikerjakan",
+        updatedAtMs: Date.parse("2026-12-10T02:35:00+07:00") },
+    ],
+  };
+  const seeds = [seed, seedTujuanPesan, seedJembatanArsip, seedPaketBugTitus];
   const rank = (s: NazProgressStatus) => NAZ_PROGRESS_STATUSES.indexOf(s);
   const real = tasks.filter(nazIsRealTaskEntry);
   const others = new Map<string, NazProgressProject>();
@@ -9281,9 +9350,13 @@ function nazProgressProjects(tasks: NazTaskEntry[], closedIds: string[] = []): N
     const updated = nazTaskStatusUpdatedAtMs(it);
     const evidence = it.evidenceUrl?.trim() || it.text.match(/https?:\/\/[^\s)]+/)?.[0]?.replace(/[.,;]+$/, "");
     // Laporan/penugasan PR resmi memperbarui kartu log di atas.
-    const seedTarget = /tujuan\s+pesan|utas\s+tetap|pemetaan\s+utas/i.test(it.text)
-      ? seedTujuanPesan
-      : /PR\s+ARSIP|ARSIP\s*\/\s*TUGAS|kurasi\s+ARSIP|entri\s+utuh/i.test(it.text) ? seed : null;
+    const seedTarget = /jembatan\s+ARSIP/i.test(it.text)
+      ? seedJembatanArsip
+      : /paket\s+bug/i.test(it.text)
+        ? seedPaketBugTitus
+        : /tujuan\s+pesan|utas\s+tetap|pemetaan\s+utas/i.test(it.text)
+          ? seedTujuanPesan
+          : /PR\s+ARSIP|ARSIP\s*\/\s*TUGAS|kurasi\s+ARSIP|entri\s+utuh/i.test(it.text) ? seed : null;
     if (seedTarget) {
       const seedMember = nazTaskAssignees(it).find((member) => seedTarget.subtasks.some((x) => x.member === member));
       for (const member of seedMember ? [seedMember] : []) {
@@ -9369,7 +9442,7 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
 function renderMobileNazListTab(kind: "tasks" | "archive"): string {
   const isTasks = kind === "tasks";
   if (!isTasks) {
-    const all = nazArchiveList();
+    const all = nazArchiveMergedList(nazArchiveList());
     const q = nazArchiveQuery.trim().toLowerCase();
     const items = q
       ? all.filter((e) => e.text.toLowerCase().includes(q) || (e.source ?? "").toLowerCase().includes(q) || nazFormatArchiveDate(e.createdAtMs).toLowerCase().includes(q))
@@ -11189,8 +11262,7 @@ function formatComposerHintText(
   workflowMode: GroupWorkflowMode = "parallel",
   maxRelayHops = 2,
   selectedAutoChannels: Array<{ id: string; label: string }> = [],
-  replyName: string | null = null,
-  allMembersOff = false
+  replyName: string | null = null
 ): string {
   // Tujuan selalu ditampilkan sebelum kirim. @nama menang atas
   // "Semua anggota"; multi-mention antre berurutan.
@@ -11222,9 +11294,6 @@ function formatComposerHintText(
       ? `, ${extraAuto.map((c) => `${c.label} (otomatis)`).join(", ")}`
       : "";
     return `Tujuan: ${names}${extra} · Mode: ${modeLabel}`;
-  }
-  if (allMembersOff) {
-    return `Tujuan: belum ada — ketik @nama untuk memanggil anggota · Mode: ${modeLabel}`;
   }
   if (selectedTargets.length > 0 || selectedAutoChannels.length > 0) {
     const parts = selectedTargets.map(
@@ -11289,7 +11358,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
   // agar tidak ada target tersembunyi yang tetap aktif.
   groupTargets[activeGroup.id] = [];
   groupAutoChannels[activeGroup.id] = [];
-  const allMembersOff = Boolean(groupAllMembersOff[activeGroup.id]);
   const selectedTargets: AccountKey[] = [];
   const memberEntries = activeGroup.members.map((m) => {
     const meta = resolveMemberMeta(state, m);
@@ -11361,8 +11429,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     workflowMode,
     maxRelayHops,
     selectedAutoChannels,
-    groupBubbleReply[activeGroup.id]?.senderName ?? null,
-    allMembersOff
+    groupBubbleReply[activeGroup.id]?.senderName ?? null
   );
   const knowledgeCount =
     (activeGroup.sharedContext?.trim() ? 1 : 0) +
@@ -11827,7 +11894,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                     </div>`
                   : ""
               }
-              <button class="wx-toolbar-chip ${allMembersOff ? "" : "active"}" data-group-target="all" aria-pressed="${allMembersOff ? "false" : "true"}" type="button" title="Semua anggota on/off — mention cukup ketik @nama">${tHtml("全体成员")}</button>
             </div>
             <div class="wx-toolbar-right">
               ${
@@ -11866,9 +11932,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           ` : ""}
         </div>
         ${harkWorkflowHintHtml}
-        <div class="group-target-chips grouped">
-          <button class="group-target-chip ${allMembersOff ? "" : "active"}" data-group-target="all" aria-pressed="${allMembersOff ? "false" : "true"}" type="button" title="Semua anggota on/off — mention cukup ketik @nama">${tHtml("全体成员")}</button>
-        </div>
         <div id="group-target-hint" class="group-composer-hint">${escapeHtml(targetHint)}</div>
         `
         }
@@ -12368,7 +12431,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
   document.querySelectorAll<HTMLButtonElement>("[data-naz-archive-copy]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const entry = nazArchiveList().find((e) => e.id === btn.dataset.nazArchiveCopy);
+      const entry = nazArchiveMergedList(nazArchiveList()).find((e) => e.id === btn.dataset.nazArchiveCopy);
       if (entry) void copyTextWithFlash(entry.text, btn, "Tersalin");
     });
   });
@@ -13440,15 +13503,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
-  document.querySelector('[data-group-target="all"]')?.addEventListener("click", () => {
-    if (!state.activeGroupId) return;
-    const gid = state.activeGroupId;
-    groupAllMembersOff[gid] = !groupAllMembersOff[gid];
-    // Matikan/nyalakan Semua tidak boleh menyisakan target tersembunyi.
-    groupTargets[gid] = [];
-    groupAutoChannels[gid] = [];
-    rerenderPreservingScroll();
-  });
 
   const readGroupFileBase64 = (file: File): Promise<{ dataUrl: string; base64: string }> =>
     new Promise((resolve, reject) => {
@@ -13571,11 +13625,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const inline = extractComposerAtMentions(combinedContent, membersForMention);
     const bubbleReply = groupBubbleReply[gid] ?? null;
     const priority = nazTargetPriority(bubbleReply?.msgId ?? null, inline.hasMention, inline.isAll);
-    // Semua anggota mati + tanpa balasan bubble/@nama: jangan kirim
-    // diam-diam ke semua; hint composer sudah menunjukkan tujuannya.
-    if (groupAllMembersOff[gid] && priority !== "bubble" && !inline.hasMention) {
-      return;
-    }
+    // Target implisit: tanpa mention semua anggota; dengan mention
+    // hanya yang disebut (backend membaca @nama dari isi pesan).
     groupSending = true;
     forceChatScrollBottomKeys.add(`group:${gid}`);
     groupDrafts[gid] = "";
@@ -13841,8 +13892,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         activeWorkflowMode,
         activeRelayHops,
         [],
-        groupBubbleReply[activeGid]?.senderName ?? null,
-        Boolean(groupAllMembersOff[activeGid])
+        groupBubbleReply[activeGid]?.senderName ?? null
       );
     };
 
@@ -19209,7 +19259,7 @@ async function bootstrap(): Promise<void> {
 
   document.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement | null;
-    const anchor = target?.closest<HTMLAnchorElement>("a.md-link[href], a.group-media-file[href], a.group-media-img-link[href], .group-media-doc-ops a[href], .modal-footer a.btn[href]");
+    const anchor = target?.closest<HTMLAnchorElement>("a.md-link[href], a.group-media-file[href], a.group-media-img-link[href], .group-media-doc-ops a[href], .modal-footer a.btn[href], a.naz-task-evidence[href], a[target=\"_blank\"][href]");
     if (!anchor) return;
     const href = anchor.getAttribute("href") ?? "";
     if (/^https?:\/\//i.test(href)) {

@@ -5,11 +5,14 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.os.SystemClock
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.webkit.WebView
 import android.widget.Toast
@@ -155,6 +158,13 @@ class ExportProfileCookiesArgs {
 @InvokeArg
 class OpenExternalUrlArgs {
     var url: String = ""
+}
+
+@InvokeArg
+class SaveFileToDownloadsArgs {
+    var filename: String = ""
+    var mimeType: String = "application/octet-stream"
+    var dataBase64: String = ""
 }
 
 @InvokeArg
@@ -615,6 +625,64 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(JSObject())
             } catch (t: Throwable) {
                 invoke.reject(t.message ?: AccountSessionLanguage.text("无法打开授权弹窗", "Unable to open auth tab"))
+            }
+        }
+    }
+
+    // Simpan file ke folder Downloads publik lewat MediaStore (Android 10+)
+    // agar unduh file dari app tidak gagal "not supported on this platform".
+    @Command
+    fun saveFileToDownloads(invoke: Invoke) {
+        val args = invoke.parseArgs(SaveFileToDownloadsArgs::class.java)
+        thread(name = "maam-save-downloads") {
+            try {
+                val bytes = android.util.Base64.decode(args.dataBase64, android.util.Base64.DEFAULT)
+                val filename = args.filename.substringAfterLast('/').substringAfterLast('\\')
+                    .ifBlank { "download.bin" }
+                val mimeType = args.mimeType.ifBlank { "application/octet-stream" }
+                val savedName: String
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val resolver = activity.contentResolver
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, filename)
+                        put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("Unable to create file in Downloads")
+                    try {
+                        resolver.openOutputStream(itemUri, "w")?.use { out -> out.write(bytes) }
+                            ?: throw IllegalStateException("Unable to write file to Downloads")
+                        val doneValues = ContentValues().apply {
+                            put(MediaStore.Downloads.IS_PENDING, 0)
+                        }
+                        runCatching { resolver.update(itemUri, doneValues, null, null) }
+                    } catch (t: Throwable) {
+                        runCatching { resolver.delete(itemUri, null, null) }
+                        throw t
+                    }
+                    savedName = runCatching {
+                        resolver.query(itemUri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: filename
+                } else {
+                    val dir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                        ?: File(activity.filesDir, "Download")
+                    if (!dir.exists()) dir.mkdirs()
+                    var outFile = File(dir, filename)
+                    if (outFile.exists()) {
+                        val dot = filename.lastIndexOf('.')
+                        val stem = if (dot > 0) filename.substring(0, dot) else filename
+                        val ext = if (dot > 0) filename.substring(dot) else ""
+                        outFile = File(dir, "$stem-${System.currentTimeMillis() / 1000}$ext")
+                    }
+                    FileOutputStream(outFile).use { out -> out.write(bytes) }
+                    savedName = outFile.absolutePath
+                }
+                invoke.resolve(JSObject().apply { put("savedName", savedName) })
+            } catch (t: Throwable) {
+                invoke.reject(t.message ?: "Failed to save file to Downloads")
             }
         }
     }

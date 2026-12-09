@@ -21,6 +21,8 @@ const code = src.slice(a, b)
   .replace(/\(s: NazProgressStatus\)/g, "(s)")
   .replace(/const seed: NazProgressProject =/g, "const seed =")
   .replace(/const seedTujuanPesan: NazProgressProject =/g, "const seedTujuanPesan =")
+  .replace(/const seedJembatanArsip: NazProgressProject =/g, "const seedJembatanArsip =")
+  .replace(/const seedPaketBugTitus: NazProgressProject =/g, "const seedPaketBugTitus =")
   .replace(/const others = new Map<string, NazProgressProject>\(\);/g, "const others = new Map();");
 const { nazProgressProjects, nazProgressPercent, NAZ_PROGRESS_STATUS_LABELS } = new Function(
   "nazTaskStatus", "nazIsRealTaskEntry", "nazTaskAssignees", "nazTaskContentSummary", "nazTaskDecisionSource",
@@ -39,7 +41,7 @@ assert.deepEqual(Object.values(NAZ_PROGRESS_STATUS_LABELS),
 // Jembatan log: status resmi Albedo 01:41 tampil di kartu PR ARSIP/TUGAS
 // (5 dari 5 Selesai), dan kartu PR Tujuan Pesan (pembagian 01:45) terbuka.
 const seedOnly = nazProgressProjects([]);
-assert.equal(seedOnly.length, 2);
+assert.equal(seedOnly.length, 4);
 assert.equal(seedOnly[0].name, "PR ARSIP/TUGAS");
 assert.equal(seedOnly[0].coordinator, "Albedo");
 assert.deepEqual(seedOnly[0].subtasks.map((x) => x.member),
@@ -59,8 +61,20 @@ assert.deepEqual(tujuan.subtasks.map((x) => [x.member, x.status]), [
   ["Yuri Alpha", "belum-mulai"],
   ["Sebas Tian", "belum-mulai"],
 ], "yang belum terbukti tidak dikarang selesai");
-assert(tujuan.subtasks[0].evidenceUrl.endsWith("/commit/666f07e"));
+assert(tujuan.subtasks[0].evidenceUrl.endsWith("/commit/f053e1e"));
 assert.equal(tujuan.subtasks[1].updatedAtMs, Date.parse("2026-12-10T01:46:00+07:00"));
+// Kartu pekerjaan terbuka: jembatan ARSIP + paket bug Titus lima item.
+const jembatan = seedOnly[2];
+assert.equal(jembatan.name, "PR Jembatan ARSIP");
+assert.equal(jembatan.coordinator, "Albedo");
+assert.equal(jembatan.subtasks[0].member, "Demiurge");
+assert.equal(jembatan.subtasks[0].status, "sedang-dikerjakan");
+const paketBug = seedOnly[3];
+assert.equal(paketBug.name, "PR Paket Bug Titus");
+assert.equal(paketBug.subtasks.length, 6);
+assert.equal(paketBug.subtasks[0].status, "selesai");
+assert(paketBug.subtasks.slice(1).every((x) => x.member === "Demiurge" && x.status === "sedang-dikerjakan"),
+  "lima item paket bug sedang dikerjakan, tidak dikarang selesai");
 // Tahan reset status lama dan refresh: tugas lokal basi tidak menurunkan
 // status resmi, dan memanggil ulang menghasilkan kartu yang sama.
 const basi = ["Titus Annaeus Secundus", "Demiurge", "Yuri Alpha", "CZ", "Sebas Tian"].map((member) => ({
@@ -114,7 +128,7 @@ const tampungan = nazProgressProjects([
   { text: "Demiurge: periksa sesuatu", members: ["Demiurge"], status: "berjalan", summary: "Periksa sesuatu" },
   { text: "CZ: cek PR Video", members: ["CZ"], status: "berjalan", summary: "Cek PR Video" },
 ]);
-assert.equal(tampungan.length, 2, "tanpa pembagian resmi Albedo tidak ada kartu baru selain kartu log");
+assert.equal(tampungan.length, 4, "tanpa pembagian resmi Albedo tidak ada kartu baru selain kartu log");
 assert(!tampungan.some((x) => x.name === "Penugasan Dewan Nazarick"));
 const dobel = nazProgressProjects([
   { text: "CZ: periksa kartu PR Uji", members: ["CZ"], status: "berjalan", createdBy: "Albedo", summary: "Periksa kartu PR Uji" },
@@ -122,8 +136,8 @@ const dobel = nazProgressProjects([
 ]).find((x) => x.name === "PR Uji");
 assert.equal(dobel.subtasks.length, 1, "teks sama jangan dobel atas nama dua orang");
 assert.equal(dobel.subtasks[0].status, "selesai");
-assert.equal(nazProgressProjects([], ["pr-arsip-tugas"]).length, 1, "Tutup kartu memensiunkan kartu dari daftar aktif");
-assert.equal(nazProgressProjects([], ["pr-arsip-tugas", "pr-tujuan-pesan"]).length, 0);
+assert.equal(nazProgressProjects([], ["pr-arsip-tugas"]).length, 3, "Tutup kartu memensiunkan kartu dari daftar aktif");
+assert.equal(nazProgressProjects([], ["pr-arsip-tugas", "pr-tujuan-pesan", "pr-jembatan-arsip", "pr-paket-bug-titus"]).length, 0);
 
 // Menu sejajar RUANG/ANGGOTA/TUGAS/ARSIP dan hanya untuk mengecek.
 for (const needle of ['data-mobile-tab="progress"', ">PROGRES</span>", "PROGRES NAZARICK",

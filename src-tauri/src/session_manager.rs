@@ -28131,7 +28131,7 @@ impl SessionManager {
         .join("、");
       if !other_names.is_empty() {
         user_sections.push(format!(
-          "[Aturan A2A Relay]\nDiskusi A2A boleh berlanjut sampai selesai atau keputusan tercapai. Bila perlu meneruskan ke anggota lain, cantumkan @nama lengkapnya di akhir jawaban (pilihan: {other_names}); untuk memanggil semua anggota room tulis \"seluruh anggota Dewan\" (atau \"semua anggota\"/\"semuanya\"/\"pasukan\"), dan tiap anggota kebagian giliran menjawab sekali; bila tidak perlu, jangan menulis @. Hindari mengulang isi yang sama tanpa kemajuan; bila keputusan sudah tercapai, berhenti dan minta keputusan Salim-sama. Sebagai pengaman anti-putaran, relay berhenti setelah {A2A_RELAY_SAFEGUARD_TURNS} giliran relay."
+          "[Aturan A2A Relay]\nDiskusi A2A boleh berlanjut sampai selesai atau keputusan tercapai. Bila perlu meneruskan ke anggota lain, cantumkan @nama lengkapnya di akhir jawaban (pilihan: {other_names}); untuk memanggil semua anggota room tulis \"seluruh anggota Dewan\" (atau \"semua anggota\"/\"semuanya\"/\"pasukan\"), dan tiap anggota kebagian giliran menjawab sekali; bila tidak perlu, jangan menulis @. Hindari mengulang isi yang sama tanpa kemajuan; bila keputusan sudah tercapai, berhenti dan minta keputusan Salim-sama. Sebagai pengaman anti-putaran, relay berhenti setelah {A2A_RELAY_SAFEGUARD_TURNS} giliran relay. Rangkuman penutup tidak boleh menutup sebelum semua yang ditugasi benar-benar mengirim atau dinyatakan nyangkut menurut aturan 2 menit; bila masih ada yang belum mengirim, sebut siapa yang ditunggu dan jangan tutup."
         ));
       }
     }
@@ -28153,7 +28153,7 @@ impl SessionManager {
         " Albedo adalah koordinator penjaga topik/ketertiban; ikuti arahannya bila diskusi mulai kacau."
       };
       user_sections.push(format!(
-        "[Aturan Diskusi Bebas]\nIni mode Diskusi Bebas, bukan A2A Relay: anggota boleh berpendapat, tidak setuju, berdebat, bahkan bercanda secukupnya. Tidak ada batas giliran; diskusi berlanjut sampai hasil tercapai atau Salim-sama menghentikannya (termasuk dengan mengganti mode).{coordinator_note} Bila ingin anggota lain menanggapi, cantumkan @nama lengkapnya (pilihan: {other_names}); @nama yang kamu tulis menang atas panggilan semua anggota, dan nama setelah @ jangan dihilangkan. Bila hasil sudah tercapai, nyatakan hasilnya dengan jelas dan jangan memanggil anggota lain lagi."
+        "[Aturan Diskusi Bebas]\nIni mode Diskusi Bebas, bukan A2A Relay: anggota boleh berpendapat, tidak setuju, berdebat, bahkan bercanda secukupnya. Tidak ada batas giliran; diskusi berlanjut sampai hasil tercapai atau Salim-sama menghentikannya (termasuk dengan mengganti mode).{coordinator_note} Bila ingin anggota lain menanggapi, cantumkan @nama lengkapnya (pilihan: {other_names}); @nama yang kamu tulis menang atas panggilan semua anggota, dan nama setelah @ jangan dihilangkan. Bila hasil sudah tercapai, nyatakan hasilnya dengan jelas dan jangan memanggil anggota lain lagi. Rangkuman penutup tidak boleh menutup sebelum semua yang ditugasi benar-benar mengirim atau dinyatakan nyangkut menurut aturan 2 menit; bila masih ada yang belum mengirim, sebut siapa yang ditunggu dan jangan tutup."
       ));
     }
 
@@ -28821,7 +28821,37 @@ impl SessionManager {
     cache_file: String,
     suggested_name: Option<String>,
   ) -> Result<String, String> {
-    #[cfg(not(desktop))]
+    #[cfg(all(not(desktop), target_os = "android"))]
+    {
+      // Android: simpan ke folder Downloads publik lewat MediaStore
+      // (plugin), bukan error "not supported on this platform".
+      use base64::Engine as _;
+      let safe_cache = Self::validate_media_cache_filename(&cache_file)?.to_string();
+      let src_path = self.ensure_media_cache_file_local(app, &safe_cache).await?;
+      if !src_path.exists() {
+        return Err("缓存文件已被清理或不存在".to_string());
+      }
+      let ext = safe_cache.rsplit_once('.').map(|(_, e)| e).unwrap_or("bin");
+      let desired_raw = suggested_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(safe_cache.as_str());
+      let mut clean_name = Self::sanitize_download_filename(desired_raw);
+      if !clean_name.contains('.') {
+        clean_name = format!("{clean_name}.{ext}");
+      }
+      let bytes = std::fs::read(&src_path).map_err(|e| format!("读取缓存媒体失败: {e}"))?;
+      let data_base64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+      crate::platform::mobile::save_file_to_downloads(
+        app,
+        &clean_name,
+        Self::mime_from_cache_filename(&safe_cache),
+        &data_base64,
+      )
+      .await
+    }
+    #[cfg(all(not(desktop), not(target_os = "android")))]
     {
       let _ = (app, cache_file, suggested_name);
       Err("当前平台暂不支持保存到下载目录".to_string())
@@ -31929,21 +31959,48 @@ impl SessionManager {
         let uid_w = user_msg_id.clone();
         let goal_w = raw_user_content.clone();
         async move {
-          let res_opt = mgr_w
-            .run_group_member_turn_with_failover(
-              &app_w,
-              &gid_w,
-              &wk,
-              &wmid,
-              &uid_w,
-              &goal_w,
-              Some(&winst),
-              None,
-              None,
-              round,
-              None,
-            )
-            .await;
+          // Aturan 2 menit: pekerja yang belum mengirim dalam 2 menit
+          // dinyatakan nyangkut; rangkuman penutup (sintesis Commander)
+          // hanya berjalan sesudah semua pekerja mengirim atau
+          // dinyatakan nyangkut, tidak menutup lebih dulu.
+          let turn_fut = mgr_w.run_group_member_turn_with_failover(
+            &app_w,
+            &gid_w,
+            &wk,
+            &wmid,
+            &uid_w,
+            &goal_w,
+            Some(&winst),
+            None,
+            None,
+            round,
+            None,
+          );
+          let res_opt = match tokio::time::timeout(
+            std::time::Duration::from_secs(120),
+            turn_fut,
+          )
+          .await
+          {
+            Ok(res) => res,
+            Err(_) => {
+              mgr_w
+                .update_group_message_state(
+                  &app_w,
+                  &gid_w,
+                  &wmid,
+                  GroupReplyStatus::Error,
+                  None,
+                  Some(Some(
+                    "Dinyatakan nyangkut menurut aturan 2 menit: belum mengirim dalam 2 menit."
+                      .to_string(),
+                  )),
+                  true,
+                )
+                .await;
+              None
+            }
+          };
           match res_opt {
             Some((_, txt)) => (wslot, wdisplay, Ok(txt)),
             None => {
@@ -31956,7 +32013,9 @@ impl SessionManager {
                   .find(|g| g.id == gid_w)
                   .and_then(|g| g.messages.iter().find(|m| m.id == wmid))
                   .and_then(|m| m.error.clone())
-                  .unwrap_or_else(|| "成员执行失败或未返回有效内容".to_string())
+                  .unwrap_or_else(|| {
+                  "Dinyatakan nyangkut menurut aturan 2 menit / belum mengirim.".to_string()
+                })
               };
               (wslot, wdisplay, Err(err_txt))
             }

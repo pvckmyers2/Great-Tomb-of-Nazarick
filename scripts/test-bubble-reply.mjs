@@ -44,13 +44,14 @@ assert(src.includes("naz-reply-banner"), "banner tujuan balasan hilang");
 assert(src.includes("replyToMsgId:"), "replyToMsgId tidak dikirim");
 
 
-// Chip mention/Otomatis dihilangkan; mention cukup ketik @, Semua on/off.
+// Chip mention/Otomatis dan tombol Semua anggota dihilangkan; target
+// implisit dari mention (paket bug Albedo 2026-12-10 02:35 WIB).
 assert(!src.includes("data-group-target-provider"), "chip mention masih ada");
 assert(!src.includes("data-group-target-auto"), "chip Otomatis masih ada");
 assert(!src.includes("data-group-target-cat"), "chip kategori masih ada");
-assert(src.includes('data-group-target="all"'), "tombol Semua anggota hilang");
-assert(src.includes("groupAllMembersOff"), "toggle Semua anggota hilang");
+assert(!src.includes('data-group-target="all"'), "tombol Semua anggota masih ada");
+assert(!src.includes("groupAllMembersOff"), "toggle Semua anggota masih ada");
 assert(src.includes('id="group-mention-menu"'), "menu mention @ hilang");
-assert(src.includes("ketik @nama untuk memanggil anggota"), "hint Semua mati hilang");
+assert(src.includes("@nama untuk memanggil anggota tertentu"), "hint target implisit hilang");
 
 console.log("test-bubble-reply: semua lolos");
