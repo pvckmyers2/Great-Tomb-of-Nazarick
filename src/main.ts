@@ -1971,7 +1971,6 @@ let desktopTab: DesktopTab = "chats";
 let desktopSearchQuery = "";
 let desktopQuickMenuOpen = false;
 let desktopDrawerOpen = false;
-let groupTargetPopoverOpen = false;
 const desktopCollapsedGroups = new Set<string>(loadStringSetStorage(DESKTOP_COLLAPSED_GROUPS_KEY));
 const desktopPinnedIds = new Set<string>(loadStringSetStorage(DESKTOP_PINNED_IDS_KEY));
 
@@ -2023,6 +2022,9 @@ const groupDrafts: Record<string, string> = {};
 const groupAttachedFiles: Record<string, DirectDraftAttachment[]> = {};
 const groupTargets: Record<string, AccountKey[]> = {};
 const groupAutoChannels: Record<string, string[]> = {};
+// Semua anggota on/off per ruang. Mention hanya lewat ketik @;
+// tidak ada chip mention/Otomatis, jadi tidak ada target tersembunyi.
+const groupAllMembersOff: Record<string, boolean> = {};
 // Balasan bubble tertentu per ruang: prioritas penargetan 1 (22:11 WIB).
 type NazBubbleReply = { msgId: string; senderName: string; preview: string };
 const groupBubbleReply: Record<string, NazBubbleReply | null> = {};
@@ -10977,7 +10979,8 @@ function formatComposerHintText(
   workflowMode: GroupWorkflowMode = "parallel",
   maxRelayHops = 2,
   selectedAutoChannels: Array<{ id: string; label: string }> = [],
-  replyName: string | null = null
+  replyName: string | null = null,
+  allMembersOff = false
 ): string {
   // Tujuan selalu ditampilkan sebelum kirim. @nama menang atas
   // "Semua anggota"; multi-mention antre berurutan.
@@ -11009,6 +11012,9 @@ function formatComposerHintText(
       ? `, ${extraAuto.map((c) => `${c.label} (otomatis)`).join(", ")}`
       : "";
     return `Tujuan: ${names}${extra} · Mode: ${modeLabel}`;
+  }
+  if (allMembersOff) {
+    return `Tujuan: belum ada — ketik @nama untuk memanggil anggota · Mode: ${modeLabel}`;
   }
   if (selectedTargets.length > 0 || selectedAutoChannels.length > 0) {
     const parts = selectedTargets.map(
@@ -11069,9 +11075,12 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
   const workflowMode: GroupWorkflowMode = activeGroup.workflowMode ?? "parallel";
   const maxRelayHops = activeGroup.maxRelayHops ?? 2;
   const draftVal = groupDrafts[activeGroup.id] ?? "";
-  const selectedTargets = (groupTargets[activeGroup.id] ?? []).filter((t) =>
-    activeGroup.members.some((m) => sameAccountKey(m, t))
-  );
+  // Chip mention/Otomatis sudah dihilangkan: bersihkan pilihan lama
+  // agar tidak ada target tersembunyi yang tetap aktif.
+  groupTargets[activeGroup.id] = [];
+  groupAutoChannels[activeGroup.id] = [];
+  const allMembersOff = Boolean(groupAllMembersOff[activeGroup.id]);
+  const selectedTargets: AccountKey[] = [];
   const memberEntries = activeGroup.members.map((m) => {
     const meta = resolveMemberMeta(state, m);
     const isNeedsAuth = activeGroup.messages.some(
@@ -11102,27 +11111,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     };
   });
 
-  const targetCategories = groupByMemberCategory(
-    state,
-    memberEntries.filter((m) => !m.loggedOut)
-  );
-  const explicitTargetCats = new Set(
-    selectedTargets.map((t) => resolveMemberCategory(state, t).id)
-  );
-  const selectedAutoIds = (groupAutoChannels[activeGroup.id] ?? []).filter(
-    (catId) =>
-      !explicitTargetCats.has(catId) &&
-      targetCategories.some((c) => c.id === catId && c.items.length >= 2)
-  );
-  if ((groupAutoChannels[activeGroup.id] ?? []).length !== selectedAutoIds.length) {
-    groupAutoChannels[activeGroup.id] = selectedAutoIds;
-  }
-  const selectedAutoChannels = selectedAutoIds
-    .map((id) => {
-      const cat = targetCategories.find((c) => c.id === id);
-      return cat ? { id: cat.id, label: cat.label } : null;
-    })
-    .filter((x): x is { id: string; label: string } => Boolean(x));
+  const selectedAutoChannels: Array<{ id: string; label: string }> = [];
 
   const groupAliasCounts = new Map<string, number>();
   for (const m of memberEntries) {
@@ -11162,7 +11151,8 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     workflowMode,
     maxRelayHops,
     selectedAutoChannels,
-    groupBubbleReply[activeGroup.id]?.senderName ?? null
+    groupBubbleReply[activeGroup.id]?.senderName ?? null,
+    allMembersOff
   );
   const knowledgeCount =
     (activeGroup.sharedContext?.trim() ? 1 : 0) +
@@ -11438,43 +11428,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           .join("") + nazThinkingLineHtml;
 
   const isMobile = isMobilePlatform(state.platform);
-  const selectedTargetLabel =
-    selectedTargets.length === 0 && selectedAutoChannels.length === 0
-      ? t("全体成员")
-      : selectedTargets.length + selectedAutoChannels.length === 1
-        ? selectedTargets[0]
-          ? `@${resolveMemberMeta(state, selectedTargets[0]).alias}`
-          : t("{0}(自动)", selectedAutoChannels[0].label)
-        : t("已选 {0} 项", selectedTargets.length + selectedAutoChannels.length);
-  const desktopTargetChipsHtml = targetCategories
-    .map((cat) => {
-      const allCatSelected =
-        cat.items.length > 0 &&
-        cat.items.every((m) => selectedTargets.some((t) => sameAccountKey(t, m.key)));
-      const isAutoActive = selectedAutoIds.includes(cat.id);
-      const autoBtnHtml =
-        cat.items.length >= 2
-          ? `<button class="group-target-chip target-auto-chip ${isAutoActive ? "active" : ""}" data-group-target-auto="${escapeHtml(cat.id)}" type="button">${tHtml("自动")}</button>`
-          : "";
-      return `
-        <div class="target-category-group">
-          <button class="target-category-badge ${allCatSelected || isAutoActive ? "active" : ""}" data-group-target-cat="${escapeHtml(cat.id)}" title="${escapeHtml(cat.label)}" type="button">${renderCategoryIcon(state, cat)}</button>
-          <div class="target-category-items">
-            ${autoBtnHtml}
-            ${cat.items
-              .map((m) => {
-                const selectedIdx = selectedTargets.findIndex((t) => sameAccountKey(t, m.key));
-                const activeTarget = selectedIdx >= 0;
-                const orderPrefix = workflowMode === "review" && activeTarget ? `${selectedIdx + 1}·` : "";
-                return `<button class="group-target-chip ${activeTarget ? "active" : ""}" data-group-target-provider="${escapeHtml(m.key.providerId)}" data-group-target-uuid="${escapeHtml(m.key.uuid)}" type="button">${orderPrefix}@${escapeHtml(m.alias)}</button>`;
-              })
-              .join("")}
-          </div>
-        </div>
-      `;
-    })
-    .join("");
-
   const desktopGroupImChannels = (state.settings.imChannels ?? []).filter(
     (c) => c.enabled && c.targetKind === "group" && c.targetGroupId === activeGroup.id
   );
@@ -11664,7 +11617,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                     </div>`
                   : ""
               }
-              <button id="wx-group-target-popover-btn" class="wx-toolbar-chip ${selectedTargets.length > 0 || selectedAutoChannels.length > 0 || groupTargetPopoverOpen ? "active" : ""}" type="button" title="${tHtml("指定接收成员（输入 @ 也可快捷点名）")}">@ ${escapeHtml(selectedTargetLabel)}</button>
+              <button class="wx-toolbar-chip ${allMembersOff ? "" : "active"}" data-group-target="all" aria-pressed="${allMembersOff ? "false" : "true"}" type="button" title="Semua anggota on/off — mention cukup ketik @nama">${tHtml("全体成员")}</button>
             </div>
             <div class="wx-toolbar-right">
               ${
@@ -11681,20 +11634,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           </div>
           ${harkWorkflowHintHtml}
           <div id="group-target-hint" class="group-composer-hint">${escapeHtml(targetHint)}</div>
-          ${
-            groupTargetPopoverOpen
-              ? `<div class="wx-target-popover">
-                  <div class="wx-target-popover-head">
-                    <span>${escapeHtml(targetHint)}</span>
-                    <button id="wx-target-popover-close" class="wx-drawer-close" type="button">×</button>
-                  </div>
-                  <div class="group-target-chips grouped">
-                    <button class="group-target-chip ${selectedTargets.length === 0 && selectedAutoIds.length === 0 ? "active" : ""}" data-group-target="all" type="button">${tHtml("全体成员")}</button>
-                    ${desktopTargetChipsHtml}
-                  </div>
-                </div>`
-              : ""
-          }
           `
             : `
         <div class="group-workflow-bar">
@@ -11718,58 +11657,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
         </div>
         ${harkWorkflowHintHtml}
         <div class="group-target-chips grouped">
-          <button class="group-target-chip ${selectedTargets.length === 0 && selectedAutoIds.length === 0 ? "active" : ""}" data-group-target="all" type="button">${tHtml("全体成员")}</button>
-          ${targetCategories
-            .map((cat) => {
-              const allCatSelected =
-                cat.items.length > 0 &&
-                cat.items.every((m) => selectedTargets.some((t) => sameAccountKey(t, m.key)));
-              const isAutoActive = selectedAutoIds.includes(cat.id);
-              const autoBtnHtml =
-                cat.items.length >= 2
-                  ? `<button
-                      class="group-target-chip target-auto-chip ${isAutoActive ? "active" : ""}"
-                      data-group-target-auto="${escapeHtml(cat.id)}"
-                      title="${tHtml("{0} 按剩余额度自动轮换选号（与该类具体 @ 互斥）", escapeHtml(cat.label))}"
-                      type="button"
-                    >${tHtml("自动")}</button>`
-                  : "";
-              return `
-                <div class="target-category-group">
-                  <button
-                    class="target-category-badge ${allCatSelected || isAutoActive ? "active" : ""}"
-                    data-group-target-cat="${escapeHtml(cat.id)}"
-                    title="${tHtml("{0} · 点击全选或取消该类全部成员", escapeHtml(cat.label))}"
-                    aria-label="${escapeHtml(cat.label)}"
-                    type="button"
-                  >${renderCategoryIcon(state, cat)}</button>
-                  <div class="target-category-items">
-                    ${autoBtnHtml}
-                    ${cat.items
-                      .map((m) => {
-                        const selectedIdx = selectedTargets.findIndex((t) =>
-                          sameAccountKey(t, m.key)
-                        );
-                        const activeTarget = selectedIdx >= 0;
-                        const orderPrefix =
-                          workflowMode === "review" && activeTarget
-                            ? `${selectedIdx + 1}·`
-                            : "";
-                        return `
-                          <button
-                            class="group-target-chip ${activeTarget ? "active" : ""}"
-                            data-group-target-provider="${escapeHtml(m.key.providerId)}"
-                            data-group-target-uuid="${escapeHtml(m.key.uuid)}"
-                            type="button"
-                          >${orderPrefix}@${escapeHtml(m.alias)}</button>
-                        `;
-                      })
-                      .join("")}
-                  </div>
-                </div>
-              `;
-            })
-            .join("")}
+          <button class="group-target-chip ${allMembersOff ? "" : "active"}" data-group-target="all" aria-pressed="${allMembersOff ? "false" : "true"}" type="button" title="Semua anggota on/off — mention cukup ketik @nama">${tHtml("全体成员")}</button>
         </div>
         <div id="group-target-hint" class="group-composer-hint">${escapeHtml(targetHint)}</div>
         `
@@ -12659,17 +12547,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (ext) await openExternalAgentsModal(ext);
   });
 
-  document.querySelector("#wx-group-target-popover-btn")?.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    groupTargetPopoverOpen = !groupTargetPopoverOpen;
-    rerenderPreservingScroll();
-  });
-
-  document.querySelector("#wx-target-popover-close")?.addEventListener("click", () => {
-    groupTargetPopoverOpen = false;
-    rerenderPreservingScroll();
-  });
-
   document.querySelector("#community-btn")?.addEventListener("click", () => {
     if (modal.kind !== "none") return;
     void openCommunityModal(false);
@@ -13332,83 +13209,12 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector('[data-group-target="all"]')?.addEventListener("click", () => {
     if (!state.activeGroupId) return;
-    groupTargets[state.activeGroupId] = [];
-    groupAutoChannels[state.activeGroupId] = [];
+    const gid = state.activeGroupId;
+    groupAllMembersOff[gid] = !groupAllMembersOff[gid];
+    // Matikan/nyalakan Semua tidak boleh menyisakan target tersembunyi.
+    groupTargets[gid] = [];
+    groupAutoChannels[gid] = [];
     rerenderPreservingScroll();
-  });
-
-  document.querySelectorAll<HTMLElement>("[data-group-target-auto]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const gid = state.activeGroupId;
-      const catId = btn.dataset.groupTargetAuto;
-      if (!gid || !catId) return;
-      const currentAuto = [...(groupAutoChannels[gid] ?? [])];
-      const idx = currentAuto.indexOf(catId);
-      if (idx >= 0) {
-        currentAuto.splice(idx, 1);
-      } else {
-        currentAuto.push(catId);
-        // Same-channel mutual exclusion: enabling channel auto clears any @account in that channel
-        groupTargets[gid] = (groupTargets[gid] ?? []).filter(
-          (t) => resolveMemberCategory(state, t).id !== catId
-        );
-      }
-      groupAutoChannels[gid] = currentAuto;
-      rerenderPreservingScroll();
-    });
-  });
-
-  document.querySelectorAll<HTMLElement>("[data-group-target-cat]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const gid = state.activeGroupId;
-      const catId = btn.dataset.groupTargetCat;
-      if (!gid || !catId) return;
-      const activeGroup = state.groupChats.find((g) => g.id === gid);
-      if (!activeGroup) return;
-      const catMembers = activeGroup.members.filter((m) => {
-        const meta = resolveMemberMeta(state, m);
-        return !meta.loggedOut && resolveMemberCategory(state, m).id === catId;
-      });
-      if (catMembers.length === 0) return;
-      const current = [...(groupTargets[gid] ?? [])];
-      const allSelected = catMembers.every((cm) =>
-        current.some((cur) => sameAccountKey(cur, cm))
-      );
-      if (allSelected) {
-        groupTargets[gid] = current.filter(
-          (cur) => !catMembers.some((cm) => sameAccountKey(cur, cm))
-        );
-      } else {
-        for (const cm of catMembers) {
-          if (!current.some((cur) => sameAccountKey(cur, cm))) {
-            current.push({ providerId: cm.providerId, uuid: cm.uuid });
-          }
-        }
-        groupTargets[gid] = current;
-        groupAutoChannels[gid] = (groupAutoChannels[gid] ?? []).filter((c) => c !== catId);
-      }
-      rerenderPreservingScroll();
-    });
-  });
-
-  document.querySelectorAll<HTMLElement>("[data-group-target-provider]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const gid = state.activeGroupId;
-      const pid = btn.dataset.groupTargetProvider;
-      const uuid = btn.dataset.groupTargetUuid;
-      if (!gid || !pid || !uuid) return;
-      const current = [...(groupTargets[gid] ?? [])];
-      const idx = current.findIndex((k) => k.providerId === pid && k.uuid === uuid);
-      if (idx >= 0) {
-        current.splice(idx, 1);
-      } else {
-        current.push({ providerId: pid, uuid });
-        const catId = resolveMemberCategory(state, { providerId: pid, uuid }).id;
-        groupAutoChannels[gid] = (groupAutoChannels[gid] ?? []).filter((c) => c !== catId);
-      }
-      groupTargets[gid] = current;
-      rerenderPreservingScroll();
-    });
   });
 
   const readGroupFileBase64 = (file: File): Promise<{ dataUrl: string; base64: string }> =>
@@ -13522,9 +13328,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       size: f.size,
     }));
     const group = state.groupChats.find((g) => g.id === gid);
-    const chosen = (groupTargets[gid] ?? []).filter((t) =>
-      group?.members.some((m) => sameAccountKey(m, t))
-    );
+    groupTargets[gid] = [];
+    groupAutoChannels[gid] = [];
     const membersForMention = (group?.members ?? []).map((m) => ({
       key: m,
       alias: resolveMemberMeta(state, m).alias,
@@ -13533,21 +13338,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const inline = extractComposerAtMentions(combinedContent, membersForMention);
     const bubbleReply = groupBubbleReply[gid] ?? null;
     const priority = nazTargetPriority(bubbleReply?.msgId ?? null, inline.hasMention, inline.isAll);
-    let chosenAutoChannels: string[] = [];
-    if (priority !== "bubble" && !inline.isAll) {
-      const explicitForConflict = inline.hasMention ? inline.targets : chosen;
-      const conflictCats = new Set(
-        explicitForConflict.map((t) => resolveMemberCategory(state, t).id)
-      );
-      chosenAutoChannels = (groupAutoChannels[gid] ?? []).filter(
-        (catId) =>
-          !conflictCats.has(catId) &&
-          (group?.members ?? []).some((m) => {
-            const meta = resolveMemberMeta(state, m);
-            return !meta.loggedOut && resolveMemberCategory(state, m).id === catId;
-          })
-      );
-      groupAutoChannels[gid] = chosenAutoChannels;
+    // Semua anggota mati + tanpa balasan bubble/@nama: jangan kirim
+    // diam-diam ke semua; hint composer sudah menunjukkan tujuannya.
+    if (groupAllMembersOff[gid] && priority !== "bubble" && !inline.hasMention) {
+      return;
     }
     groupSending = true;
     forceChatScrollBottomKeys.add(`group:${gid}`);
@@ -13561,8 +13355,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       ok = await callCommand("send_group_message", {
         groupId: gid,
         content: combinedContent,
-        targetMembers: priority === "bubble" ? null : chosen.length > 0 ? chosen : null,
-        autoChannels: priority === "bubble" ? null : chosenAutoChannels.length > 0 ? chosenAutoChannels : null,
+        targetMembers: null,
+        autoChannels: null,
         replyToMsgId: priority === "bubble" ? bubbleReply!.msgId : null,
         attachments: uploadAttachments.length > 0 ? uploadAttachments : undefined,
       });
@@ -13742,14 +13536,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }));
     const activeWorkflowMode: GroupWorkflowMode = activeGroup?.workflowMode ?? "parallel";
     const activeRelayHops = activeGroup?.maxRelayHops ?? 2;
-    const composerCategories = activeGroup
-      ? groupByMemberCategory(
-          state,
-          activeGroup.members
-            .filter((m) => !resolveMemberMeta(state, m).loggedOut)
-            .map((m) => ({ key: m }))
-        )
-      : [];
     const mentionCandidates: MentionCandidate[] = activeGroup
       ? [
           {
@@ -13813,72 +13599,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       return null;
     };
 
-    const syncInlineMentionAutoExclusion = () => {
-      if (!activeGroup) return;
-      const inline = extractComposerAtMentions(groupInputEl.value, composerMembers);
-      if (!inline.hasMention) return;
-      const prevAuto = groupAutoChannels[activeGid] ?? [];
-      if (prevAuto.length === 0) return;
-
-      let nextAuto = prevAuto;
-      if (inline.isAll) {
-        nextAuto = [];
-      } else {
-        const conflictCats = new Set(
-          inline.targets.map((t) => resolveMemberCategory(state, t).id)
-        );
-        nextAuto = prevAuto.filter((catId) => !conflictCats.has(catId));
-      }
-
-      if (nextAuto.length !== prevAuto.length) {
-        groupAutoChannels[activeGid] = nextAuto;
-        const removed = prevAuto.filter((c) => !nextAuto.includes(c));
-        for (const catId of removed) {
-          document
-            .querySelector(`[data-group-target-auto="${CSS.escape(catId)}"]`)
-            ?.classList.remove("active");
-          const catInfo = composerCategories.find((c) => c.id === catId);
-          const allSelected = Boolean(
-            catInfo &&
-              catInfo.items.length > 0 &&
-              catInfo.items.every((m) =>
-                (groupTargets[activeGid] ?? []).some((t) => sameAccountKey(t, m.key))
-              )
-          );
-          if (!allSelected) {
-            document
-              .querySelector(`[data-group-target-cat="${CSS.escape(catId)}"]`)
-              ?.classList.remove("active");
-          }
-        }
-        const validSelected = (groupTargets[activeGid] ?? []).filter((t) =>
-          activeGroup.members.some((m) => sameAccountKey(m, t))
-        );
-        if (validSelected.length === 0 && nextAuto.length === 0) {
-          document.querySelector('[data-group-target="all"]')?.classList.add("active");
-        }
-      }
-    };
-
     const updateComposerHint = () => {
       if (!targetHintEl || !activeGroup) return;
-      const validSelected = (groupTargets[activeGid] ?? []).filter((t) =>
-        activeGroup.members.some((m) => sameAccountKey(m, t))
-      );
-      const validAutoLabels = (groupAutoChannels[activeGid] ?? [])
-        .map((id) => {
-          const cat = composerCategories.find((c) => c.id === id);
-          return cat ? { id: cat.id, label: cat.label } : null;
-        })
-        .filter((x): x is { id: string; label: string } => Boolean(x));
       targetHintEl.textContent = formatComposerHintText(
         groupInputEl.value,
-        validSelected,
+        [],
         composerMembers,
         activeWorkflowMode,
         activeRelayHops,
-        validAutoLabels,
-        groupBubbleReply[activeGid]?.senderName ?? null
+        [],
+        groupBubbleReply[activeGid]?.senderName ?? null,
+        Boolean(groupAllMembersOff[activeGid])
       );
     };
 
@@ -13905,7 +13636,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const nextCursor = activeMentionStart + inserted.length;
       groupInputEl.setSelectionRange(nextCursor, nextCursor);
       hideMentionMenu();
-      syncInlineMentionAutoExclusion();
       updateComposerHint();
     };
 
@@ -13990,7 +13720,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     groupInputEl.addEventListener("input", () => {
       autoGrowChatInput(groupInputEl);
       groupDrafts[activeGid] = groupInputEl.value;
-      syncInlineMentionAutoExclusion();
       updateComposerHint();
       syncMentionMenu();
     });

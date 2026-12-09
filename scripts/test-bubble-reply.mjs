@@ -43,4 +43,14 @@ assert(src.includes('data-naz-reply-msg-id'), "tombol Balas hilang");
 assert(src.includes("naz-reply-banner"), "banner tujuan balasan hilang");
 assert(src.includes("replyToMsgId:"), "replyToMsgId tidak dikirim");
 
+
+// Chip mention/Otomatis dihilangkan; mention cukup ketik @, Semua on/off.
+assert(!src.includes("data-group-target-provider"), "chip mention masih ada");
+assert(!src.includes("data-group-target-auto"), "chip Otomatis masih ada");
+assert(!src.includes("data-group-target-cat"), "chip kategori masih ada");
+assert(src.includes('data-group-target="all"'), "tombol Semua anggota hilang");
+assert(src.includes("groupAllMembersOff"), "toggle Semua anggota hilang");
+assert(src.includes('id="group-mention-menu"'), "menu mention @ hilang");
+assert(src.includes("ketik @nama untuk memanggil anggota"), "hint Semua mati hilang");
+
 console.log("test-bubble-reply: semua lolos");
