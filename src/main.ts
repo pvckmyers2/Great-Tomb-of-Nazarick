@@ -8371,7 +8371,7 @@ function renderNazAlbedoBoard(state: ManagerSnapshot): string {
     const onlineCount = group.members.filter((key) => memberStatus(key).online).length;
     return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">${onlineCount}/${group.members.length} online</span></div>${rows}</div>`;
   };
-  const tasks = nazTaskList().filter((it) => nazTaskStatus(it) !== "selesai-terverifikasi");
+  const tasks = nazTaskList().filter((it) => nazTaskStatus(it) !== "selesai-terverifikasi" && nazIsExplicitTaskEntry(it));
   const archiveCount = nazArchiveList().length;
   return `
     <section class="naz-board" aria-label="Papan Status Albedo">
@@ -8713,15 +8713,82 @@ function nazTaskStatus(it: NazTaskEntry): NazTaskStatus {
   // Belum mulai (belum ada bukti pekerjaan dimulai). Data lama tidak dihapus.
   return it.status ?? (it.done ? "selesai-terverifikasi" : "belum-mulai");
 }
+// Penugasan eksplisit saja yang menjadi kartu TUGAS: harus ada penanggung
+// jawab bernama jelas DAN perintah/tugas jelas dalam baris yang sama (atau
+// label Penanggung jawab + Tugas). Pesan penjelasan status, usulan desain,
+// laporan diterima/diarsipkan, diskusi, dan pertanyaan bukan penugasan,
+// walau menyebut nama anggota dan kata "tugas".
+const NAZ_TASK_VERBS = "periksa|memeriksa|cek|mengecek|buat|membuat|susun|menyusun|catat|mencatat|kirim|mengirim|siapkan|menyiapkan|uji|menguji|laporkan|melaporkan|selesaikan|menyelesaikan|pastikan|memastikan|kerjakan|mengerjakan|kumpulkan|mengumpulkan|pantau|memantau|hubungi|menghubungi|tulis|menulis|perbarui|memperbarui|update|tangani|menangani|verifikasi|memverifikasi|konfirmasi|mengonfirmasi|sampaikan|menyampaikan|teruskan|meneruskan|jaga|menjaga|ambil|mengambil|unggah|mengunggah|pasang|memasang|tindaklanjuti|menindaklanjuti|umumkan|mengumumkan|aktifkan|mengaktifkan|nonaktifkan|hentikan|lanjutkan|mulai|awasi|mengawasi|dampingi|mendampingi|bantu|membantu";
+function nazTaskNamesIn(text: string): string[] {
+  return [...NAZ_TASK_MEMBERS, ...NAZ_TASK_MAIDS].filter((name) => NAZ_TASK_NAME_PATTERNS[name].test(text));
+}
+function nazAssignmentLines(text: string): string[] {
+  const clean = text.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
+  // Format berlabel: "Penanggung jawab: Yuri Alpha" + "Tugas: cek Gmail".
+  const labeledWho = clean.match(/penanggung jawab\s*[:\-]\s*([^\n.;]{2,60})/i);
+  const labeledWhat = clean.match(/(?:^|\n)\s*(?:tugas|perintah)\s*[:\-]\s*([^\n]{4,160})/i);
+  if (labeledWho && labeledWhat) {
+    const who = nazTaskNamesIn(labeledWho[1]);
+    if (who.length && new RegExp(`\\b(?:${NAZ_TASK_VERBS})\\b`, "i").test(labeledWhat[1])) {
+      return [`${who.join(", ")}: ${labeledWhat[1].trim()}`];
+    }
+  }
+  const strong = /\b(ditugaskan|bertugas|tugas untuk|penugasan untuk|diberi tugas|mendapat tugas|bertanggung jawab (?:atas|untuk))\b|pembagian tugas\s*:/i;
+  const notAssignment = /(sebaiknya|usulan|saran saya|menurut saya|tampilan|masih kosong|sudah diterima|diterima dan diarsipkan|sudah diarsipkan|diarsipkan|log tertulis|sudah ditegaskan|bukan berarti|penjelasan status|bertanya|apakah|bagaimana kalau|mungkin|kira-kira|sudah banyak)/i;
+  const pastReport = /\b(sudah|telah)\b/i;
+  const verbRe = new RegExp(`\\b(?:${NAZ_TASK_VERBS})\\b`, "i");
+  const segments = clean
+    .split(/\r?\n+|\s*•\s*|(?<=[.!?])\s+(?=[A-Z0-9@“"])/)
+    .map((x) => x.replace(/^[-*•\d.)\s]+/, "").trim())
+    .filter((x) => x.length >= 10);
+  return segments.filter((seg) => {
+    if (seg.endsWith("?")) return false;
+    const names = nazTaskNamesIn(seg);
+    if (!names.length) return false;
+    const isStrong = strong.test(seg);
+    if (!isStrong && (notAssignment.test(seg) || pastReport.test(seg))) return false;
+    if (isStrong) return verbRe.test(seg) || /\b(tugas untuk|penugasan untuk)\b[^:]{0,40}:/i.test(seg) || seg.length >= 20;
+    // "@Yuri Alpha, tolong cek Gmail" / "Yuri Alpha: cek Gmail" /
+    // "Yuri Alpha — cek Gmail": nama diikuti perintah dalam jarak dekat.
+    const lower = seg.toLowerCase();
+    return names.some((name) => {
+      const first = name.split(" ")[0].toLowerCase().replace("&", "").trim();
+      const idx = lower.indexOf(first);
+      if (idx < 0) return false;
+      const after = seg.slice(idx, idx + 90);
+      return new RegExp(`^@?[^:;,.\\-—]{0,40}[:\\-—]\\s*(?:tolong\\s+|mohon\\s+|silakan\\s+)?(?:${NAZ_TASK_VERBS})\\b`, "i").test(after)
+        || new RegExp(`^@?\\S+(?:\\s+\\S+){0,3}?[,\\s]+(?:tolong\\s+|mohon\\s+|silakan\\s+|harap\\s+)?(?:${NAZ_TASK_VERBS})\\b`, "i").test(after);
+    });
+  });
+}
+function nazIsExplicitTaskEntry(it: NazTaskEntry): boolean {
+  // Kartu lama yang jelas bukan penugasan eksplisit disembunyikan saat
+  // render; data mentahnya tidak dihapus.
+  return nazAssignmentLines(it.text).length > 0;
+}
 function nazTaskAssignees(it: NazTaskEntry): string[] {
+  const fromLines = [...new Set(nazAssignmentLines(it.text).flatMap((l) => nazTaskNamesIn(l)))];
+  if (fromLines.length) return fromLines;
   if (it.assignee?.trim()) return it.assignee.split(",").map((x) => x.trim()).filter(Boolean);
-  return [...NAZ_TASK_MEMBERS, ...NAZ_TASK_MAIDS].filter((name) => NAZ_TASK_NAME_PATTERNS[name].test(it.text));
+  return [];
 }
 function nazTaskTitle(it: NazTaskEntry): string {
-  const raw = (it.title?.trim() || it.text.split(/\s*•\s*|\r?\n/)[0] || "").trim()
+  const line = nazAssignmentLines(it.text)[0] ?? "";
+  let raw = line
+    .replace(/^(?:pembagian tugas|penugasan)\s*[:\-]\s*/i, "")
+    .replace(/^@?[^:;]{2,50}?(?:ditugaskan|bertugas|diberi tugas|mendapat tugas|bertanggung jawab (?:atas|untuk))\s+(?:untuk\s+)?/i, "")
+    .replace(/^tugas untuk\s+@?[^:;]{2,50}?\s*[:\-]\s*/i, "")
+    .replace(/^@?(?:Albedo|Demiurge|Pandora(?:'s Actor)?|Sebas(?: Tian)?|Titus(?: Annaeus Secundus)?|Aura(?: & Mare)?|Mare|Cocytus|Shalltear(?: Bloodfallen)?|Yuri(?: Alpha)?|CZ(?:2128)?|Lupusregina(?: Beta)?|Narberal(?: Gamma)?|Solution(?: Epsilon)?|Entoma(?: Vasilissa Zeta)?)\s*(?:[:\-—]\s*|[,\s]+(?=(?:tolong\s+|mohon\s+|silakan\s+)?(?:periksa|cek|buat|susun|catat|kirim|siapkan|uji|laporkan|selesaikan|pastikan|kerjakan|kumpulkan|pantau|hubungi|tulis|perbarui|tangani|verifikasi|konfirmasi|sampaikan|teruskan|jaga|ambil|unggah|pasang)\b))/i, "")
+    .replace(/^(?:tolong|mohon|silakan|harap)\s+/i, "")
     .replace(/^(baik|siap|betul|terima kasih)[,!.\s]+/i, "")
     .replace(/salim-sama[,!.\s]*/gi, "")
     .trim();
+  if (!raw) {
+    raw = (it.title?.trim() || it.text.split(/\s*•\s*|\r?\n/)[0] || "").trim()
+      .replace(/^(baik|siap|betul|terima kasih)[,!.\s]+/i, "")
+      .replace(/salim-sama[,!.\s]*/gi, "")
+      .trim();
+  }
   const first = raw.charAt(0).toUpperCase() + raw.slice(1);
   return first.length > 70 ? `${first.slice(0, 70).trim()}…` : first;
 }
@@ -8729,6 +8796,12 @@ function nazTaskTitle(it: NazTaskEntry): string {
 // ada (tanpa mengarang), buang sapaan/pengulangan, utamakan perintah,
 // penugasan, keputusan, dan status. Berlaku juga untuk kartu lama.
 function nazTaskSummaryPoints(it: NazTaskEntry): string[] {
+  const explicit = nazAssignmentLines(it.text)
+    .map((x) => x.replace(/salim-sama[,!.\s]*/gi, "").trim())
+    .filter((x, i, arr) => arr.indexOf(x) === i)
+    .slice(0, 4)
+    .map((x) => (x.length > 120 ? `${x.slice(0, 120).trim()}…` : x));
+  if (explicit.length) return explicit;
   const title = nazTaskTitle(it).replace(/…$/, "").toLowerCase();
   const clean = it.text
     .replace(/\*\*([^*]+)\*\*/g, "$1")
@@ -8811,7 +8884,10 @@ function nazArchiveSummaryPoints(text: string): string[] {
 function nazExtractTaskFields(text: string): Partial<NazTaskEntry> {
   const lower = text.toLowerCase();
   const fields: Partial<NazTaskEntry> = {};
-  const assignees = [...NAZ_TASK_MEMBERS, ...NAZ_TASK_MAIDS].filter((name) => NAZ_TASK_NAME_PATTERNS[name].test(text));
+  const explicitLines = nazAssignmentLines(text);
+  const assignees = explicitLines.length
+    ? [...new Set(explicitLines.flatMap((l) => nazTaskNamesIn(l)))]
+    : [...NAZ_TASK_MEMBERS, ...NAZ_TASK_MAIDS].filter((name) => NAZ_TASK_NAME_PATTERNS[name].test(text));
   if (assignees.length) fields.assignee = assignees.join(", ");
   const deadline = text.match(/(?:deadline|tenggat|batas waktu|paling lambat)\s*[:\-]?\s*([^\n.;]{3,40})/i);
   if (deadline) fields.deadline = deadline[1].trim();
@@ -8884,12 +8960,13 @@ function nazExtractAutoTask(msg: GroupChatMessage, senderName: string): string |
   const stage = msg.stageLabel ?? "";
   const isCommander = stage.includes("指挥派单") || stage.includes("指挥汇总");
   const isAlbedo = senderName.toLowerCase().includes("albedo");
-  const assignment = /pembagian tugas|penugasan|bertugas|ditugaskan|tugas untuk|bertanggung jawab atas/.test(lower);
-  if (!isCommander && !(isAlbedo && assignment)) return null;
-  const lines = text.split(/\r?\n/).map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim()).filter((l) => l.length > 8);
-  const picked = lines.filter((l) => /bertugas|ditugaskan|tugas|bertanggung jawab|:/.test(l.toLowerCase())).slice(0, 6);
-  const chosen = (picked.length ? picked : lines.slice(0, 4)).join(" • ");
-  return chosen ? chosen.slice(0, 600) : text.slice(0, 600);
+  if (!isCommander && !isAlbedo) return null;
+  // Hanya baris penugasan eksplisit (penanggung jawab bernama + perintah
+  // jelas). Penjelasan/usulan/laporan/diskusi/pertanyaan tidak jadi kartu,
+  // termasuk dari Commander bila tidak ada pembagian yang jelas.
+  const picked = nazAssignmentLines(text).slice(0, 6);
+  if (!picked.length) return null;
+  return picked.join(" • ").slice(0, 600);
 }
 function nazTryAutoCompleteTask(msg: GroupChatMessage, senderName: string): boolean {
   if (msg.role === "user" || msg.status !== "done") return false;
@@ -8907,7 +8984,7 @@ function nazTryAutoCompleteTask(msg: GroupChatMessage, senderName: string): bool
   }
   if (!targetStatus) return false;
   const entries = nazTaskList();
-  const open = entries.filter((e) => nazTaskStatus(e) !== "selesai-terverifikasi");
+  const open = entries.filter((e) => nazTaskStatus(e) !== "selesai-terverifikasi" && nazIsExplicitTaskEntry(e));
   if (!open.length) return true;
   const stop = new Set(["tugas", "selesai", "telah", "sudah", "untuk", "dari", "yang", "dengan", "salim", "sama", "dewan", "nazarick", "berhasil", "dilaksanakan", "dikerjakan"]);
   const words = new Set(lower.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !stop.has(w)));
@@ -8969,7 +9046,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       ${items.length ? items.map((e) => `<div class="naz-list-item naz-archive-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(e.createdAtMs))}${e.source ? ` • ${escapeHtml(e.source)}` : ""}${e.auto ? " • Otomatis" : ""}</div><ul class="naz-task-points naz-archive-points">${nazArchiveSummaryPoints(e.text).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul></div><div class="naz-archive-actions"><button class="naz-archive-btn naz-archive-copy-btn" data-naz-archive-copy="${escapeHtml(e.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div></div>`).join("") : `<div class="naz-empty">${q ? "Tidak ada keputusan yang cocok." : "Belum ada keputusan terarsip."}</div>`}
     </div></div>`;
   }
-  const all = nazTaskList();
+  const all = nazTaskList().filter((it) => nazIsExplicitTaskEntry(it));
   const items = all.filter((it) =>
     (nazTaskStatusFilter === "semua" || nazTaskStatus(it) === nazTaskStatusFilter)
     && (nazTaskMemberFilter === "semua" || nazTaskAssignees(it).includes(nazTaskMemberFilter))
