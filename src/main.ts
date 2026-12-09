@@ -8682,11 +8682,6 @@ function nazAutoArchiveGroupMessages(groupId: string, groupName: string, message
     }
   }
 }
-function nazArchivedMsgKeys(): Map<string, boolean> {
-  const map = new Map<string, boolean>();
-  for (const e of nazArchiveList()) if (e.msgKey) map.set(e.msgKey, e.auto === true);
-  return map;
-}
 // Rancangan TUGAS Albedo (disetujui Salim-sama 2026-12-09): satu kartu per
 // tugas, lima status, filter per anggota dan per maid. Salim-sama hanya
 // mengecek; Albedo koordinator pembagian dan penyelesaian tugas.
@@ -9399,7 +9394,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
                         ${userMediaHtml}
                         ${msg.content.trim() ? `<div class="group-msg-text md-rendered">${renderMessageTextWithMentions(msg.content, [])}</div>` : ""}
                       </div>
-                      ${msg.content.trim() ? `<div class="chat-msg-actions user"><button class="mini-link-btn" data-copy-direct-msg-id="${escapeHtml(msg.id)}" type="button">${tHtml("复制")}</button><button class="mini-link-btn" data-save-note-direct-id="${escapeHtml(msg.id)}" type="button">${tHtml("存笔记")}</button></div>` : ""}
+                      ${msg.content.trim() ? `<div class="chat-msg-actions user"><button class="mini-link-btn naz-copy-icon-btn" data-copy-direct-msg-id="${escapeHtml(msg.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button><button class="mini-link-btn" data-save-note-direct-id="${escapeHtml(msg.id)}" type="button">${tHtml("存笔记")}</button></div>` : ""}
                     </div>
                     ${renderUserAvatarHtml()}
                   </div>
@@ -9470,7 +9465,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
                   ? `<button class="mini-link-btn" data-direct-cancel-msg-id="${escapeHtml(msg.id)}" type="button">${tHtml("停止")}</button>`
                   : "";
               const copyBtnHtml = msg.content.trim()
-                ? `<button class="mini-link-btn" data-copy-direct-msg-id="${escapeHtml(msg.id)}" type="button">${tHtml("复制")}</button><button class="mini-link-btn" data-save-note-direct-id="${escapeHtml(msg.id)}" type="button">${tHtml("存笔记")}</button>`
+                ? `<button class="mini-link-btn naz-copy-icon-btn" data-copy-direct-msg-id="${escapeHtml(msg.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button><button class="mini-link-btn" data-save-note-direct-id="${escapeHtml(msg.id)}" type="button">${tHtml("存笔记")}</button>`
                 : "";
               const metaParts = [
                 !isMobile ? `<span class="group-msg-name">${escapeHtml(cfg.displayName)}</span>` : "",
@@ -10956,7 +10951,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
 
   nazAutoArchiveGroupMessages(activeGroup.id, activeGroup.name, activeGroup.messages, (m) => resolveGroupMessageSenderName(state, m));
   nazAutoTaskGroupMessages(activeGroup.id, activeGroup.name, activeGroup.messages, (m) => resolveGroupMessageSenderName(state, m));
-  const nazArchivedKeys = nazArchivedMsgKeys();
   let prevGroupMsgMs: number | null = null;
   const msgsHtml =
     activeGroup.messages.length === 0
@@ -11015,8 +11009,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                       ${userTextHtml}
                       ${userMediaHtml}
                       <div class="group-save-ctx-wrap">
-                        <button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button>
-                        <button class="group-pin-icon-btn naz-copy-btn" data-archive-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Simpan ke Arsip Titus" aria-label="Simpan ke Arsip Titus" type="button"><span>${nazArchivedKeys.has(`${activeGroup.id}:${msg.id}`) ? (nazArchivedKeys.get(`${activeGroup.id}:${msg.id}`) ? "Terarsip otomatis" : "Terarsip") : "Arsip"}</span></button>
+                        <button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Salin" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button>
                       </div>
                     </div>
                   </div>
@@ -11090,7 +11083,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               : "";
             const pinBtnHtml = "";
             const copyBtnHtml = msg.content.trim()
-              ? `<button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}<span>Salin</span></button><button class="group-pin-icon-btn naz-copy-btn" data-archive-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Simpan ke Arsip Titus" aria-label="Simpan ke Arsip Titus" type="button"><span>${nazArchivedKeys.has(`${activeGroup.id}:${msg.id}`) ? (nazArchivedKeys.get(`${activeGroup.id}:${msg.id}`) ? "Terarsip otomatis" : "Terarsip") : "Arsip"}</span></button>`
+              ? `<button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Salin" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button>`
               : "";
             const pinHoverAction =
               syncBtnHtml || pinBtnHtml || copyBtnHtml
@@ -12861,21 +12854,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
-  document.querySelectorAll<HTMLButtonElement>("[data-archive-group-msg-id]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const mid = btn.dataset.archiveGroupMsgId;
-      const activeGroup = state.activeGroupId
-        ? state.groupChats.find((g) => g.id === state.activeGroupId)
-        : undefined;
-      const msg = activeGroup?.messages.find((m) => m.id === mid);
-      if (!activeGroup || !msg?.content?.trim()) return;
-      const senderName = msg.role === "user" ? "Salim-sama" : resolveGroupMessageSenderName(state, msg);
-      if (nazAddArchive(msg.content, `${activeGroup.name} • ${senderName}`, msg.createdAtMs, `${activeGroup.id}:${msg.id}`)) {
-        const span = btn.querySelector("span");
-        if (span) { span.textContent = "Terarsip"; window.setTimeout(() => { span.textContent = "Arsip"; }, 1600); }
-      }
-    });
-  });
 
   document.querySelectorAll<HTMLButtonElement>("[data-save-note-group-id]").forEach((btn) => {
     btn.addEventListener("click", async () => {

@@ -11712,3 +11712,10 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-send-btn.naz-send-icon:hover:not(:disabled){background:#2A1A3A!important}
 .group-send-btn.naz-send-icon:disabled{opacity:.45;cursor:default}
 .mobile-shell .group-send-btn.naz-send-icon{width:42px;height:42px;padding:0}
+
+/* Bubble pesan: Salin ikon saja tanpa tulisan; tombol Arsip manual dihapus
+   atas perintah Salim-sama (menu ARSIP dan arsip otomatis tetap ada) */
+.group-bubble .naz-copy-btn{width:32px!important;height:32px!important;min-height:32px;padding:0!important;justify-content:center;border-radius:999px!important}
+.group-bubble .naz-copy-btn svg{width:15px;height:15px;display:block}
+.naz-copy-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0!important;border-radius:999px}
+.naz-copy-icon-btn svg{width:14px;height:14px;display:block}
