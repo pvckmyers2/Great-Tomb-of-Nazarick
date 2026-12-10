@@ -4791,7 +4791,7 @@ pub async fn send_and_stream_reply_with_auto_approve(
   // subscribe_status=400 saat chat_id/thread_id ikut dikirim), jadi
   // pakai susunan yang diterima daemon, sama seperti jalur approval:
   // hanya delta_stream. Kunci utas tetap mengunci tujuan prompt lewat
-  // chat_id di /chat/stream, dan event balasan disaring per utas di
+  // chat_id di rute /api/chats, dan event balasan disaring per utas di
   // stream_muse_reply. Ack subscribe tetap ditunggu sebelum prompt.
   let sub_body = serde_json::json!({ "delta_stream": true }).to_string();
   if let Err(e) = conn
@@ -4822,47 +4822,108 @@ pub async fn send_and_stream_reply_with_auto_approve(
     items.push(serde_json::json!({ "type": "text", "text": prompt }));
   }
 
-  let node_id = Uuid::new_v4().hyphenated().to_string();
-  let mut chat_body = serde_json::json!({
-    "items": items,
-    "node_id": node_id,
-    "capabilities": ["delta_stream"]
-  });
-  if let Some(chat_id) = &bound_chat_id {
-    // Hanya chat_id: thread_id adalah bidang asing bagi daemon
-    // (penolakan 400 yang sama seperti subscribe 11:55 WIB).
-    chat_body["chat_id"] = serde_json::json!(chat_id);
-  }
-  let chat_body = chat_body.to_string();
-  let stream_sid = conn.alloc_stream_id();
-  if let Err(e) = conn
-    .send_request_with_id(stream_sid, SERVICE_DAEMON, "POST", "/chat/stream", chat_body.as_bytes())
-    .await
-  {
-    return ProtocolOutcome::FallbackWebView(format!("Muse chat.stream 发送失败: {e}"));
-  }
-
-  let outcome = stream_muse_reply(
-    &mut conn,
-    &client,
-    cookie_header,
-    node_id,
-    progress_tx,
-    HashSet::new(),
-    Some(stream_sid),
-    auto_approve,
-    bound_chat_id.clone(),
-  )
-  .await;
-  match outcome {
-    ProtocolOutcome::Ok(mut reply) => {
-      if reply.thread_url.is_none() {
-        reply.thread_url = bound_thread_url.map(ToString::to_string);
-      }
-      ProtocolOutcome::Ok(reply)
+  // Petunjuk daemon (uji 12:11 WIB, build 113e7dd): rute legacy
+  // /chat/stream menolak chat_id — "legacy routes use session_id;
+  // use /api/chats for chat_id". Prompt terikat utas karena itu
+  // dikirim lewat rute /api/chats dengan chat_id; bila daemon
+  // menolak tegas bentuk rute itu (invalid_params / HTTP 4xx,
+  // prompt terbukti tidak mendarat), coba bentuk /api/chats
+  // berikutnya, terakhir rute legacy dengan session_id. Penolakan
+  // tegas adalah satu-satunya pemicu percobaan berikutnya agar
+  // prompt tidak terkirim dobel. Tanpa utas terikat perilaku lama
+  // tidak berubah: /chat/stream tanpa kunci.
+  let route_variants: Vec<(String, Option<(&str, String)>)> = match &bound_chat_id {
+    Some(chat_id) => vec![
+      ("/api/chats/stream".to_string(), Some(("chat_id", chat_id.clone()))),
+      (
+        format!("/api/chats/{chat_id}/stream"),
+        Some(("chat_id", chat_id.clone())),
+      ),
+      ("/chat/stream".to_string(), Some(("session_id", chat_id.clone()))),
+    ],
+    None => vec![("/chat/stream".to_string(), None)],
+  };
+  let mut route_attempts: Vec<String> = Vec::new();
+  let variant_count = route_variants.len();
+  for (idx, (route, key_field)) in route_variants.into_iter().enumerate() {
+    let node_id = Uuid::new_v4().hyphenated().to_string();
+    let mut chat_body = serde_json::json!({
+      "items": items.clone(),
+      "node_id": node_id,
+      "capabilities": ["delta_stream"]
+    });
+    if let Some((field, value)) = &key_field {
+      chat_body[*field] = serde_json::json!(value);
     }
-    other => other,
+    let chat_body = chat_body.to_string();
+    let stream_sid = conn.alloc_stream_id();
+    if let Err(e) = conn
+      .send_request_with_id(stream_sid, SERVICE_DAEMON, "POST", &route, chat_body.as_bytes())
+      .await
+    {
+      return ProtocolOutcome::FallbackWebView(format!(
+        "Muse chat.stream 发送失败: {e} rute_dicoba=[{}]",
+        route_attempts.join(", ")
+      ));
+    }
+    let outcome = stream_muse_reply(
+      &mut conn,
+      &client,
+      cookie_header,
+      node_id,
+      progress_tx.clone(),
+      HashSet::new(),
+      Some(stream_sid),
+      auto_approve,
+      bound_chat_id.clone(),
+    )
+    .await;
+    match outcome {
+      ProtocolOutcome::Ok(mut reply) => {
+        if reply.thread_url.is_none() {
+          reply.thread_url = bound_thread_url.map(ToString::to_string);
+        }
+        return ProtocolOutcome::Ok(reply);
+      }
+      ProtocolOutcome::FallbackWebView(msg)
+        if idx + 1 < variant_count && muse_daemon_route_rejected(&msg) =>
+      {
+        // Daemon menolak tegas: prompt tidak mendarat, aman mencoba
+        // rute berikutnya. Respons daemon dicatat apa adanya.
+        let snippet: String = msg.chars().take(300).collect();
+        route_attempts.push(format!("{route} ditolak: {snippet}"));
+        conn.diag_chat_status = None;
+        conn.diag_chat_error = None;
+        conn.diag_raw_line = None;
+        conn.queued_sub_lines.clear();
+        conn.sub_line_buf.clear();
+        continue;
+      }
+      ProtocolOutcome::FallbackWebView(msg) => {
+        return ProtocolOutcome::FallbackWebView(format!(
+          "{msg} rute_dicoba=[{}]",
+          route_attempts.join(", ")
+        ));
+      }
+      other => return other,
+    }
   }
+  ProtocolOutcome::FallbackWebView(format!(
+    "Protocol direct Muse: semua rute utas ditolak daemon. rute_dicoba=[{}]",
+    route_attempts.join(", ")
+  ))
+}
+
+/// Penolakan tegas daemon atas bentuk rute/bidang (prompt terbukti
+/// tidak mendarat): invalid_params seperti uji 12:11 WIB, petunjuk
+/// legacy/session_id, atau HTTP 4xx dari rute stream.
+fn muse_daemon_route_rejected(msg: &str) -> bool {
+  msg.contains("invalid_params")
+    || msg.contains("legacy routes use session_id")
+    || msg.contains("use /api/chats")
+    || ["chat/stream HTTP 400", "chat/stream HTTP 404", "chat/stream HTTP 405", "chat/stream HTTP 422"]
+      .iter()
+      .any(|needle| msg.contains(needle))
 }
 
 pub async fn resolve_approval_and_resume(

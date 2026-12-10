@@ -33,7 +33,8 @@ assert(sa.includes('thread_url_patterns: svec(&["/thread/", "/c/", "/chat/", "ch
 // Protocol Muse: ID utas diekstrak dan dikirim sebagai chat_id;
 // binding tanpa ID utas ditolak, tidak jatuh ke chat utama.
 assert(pm.includes("pub fn extract_muse_chat_id"), "ekstraksi ID utas tidak ada");
-assert(pm.includes('chat_body["chat_id"]'), "chat_id tidak dikirim ke /chat/stream");
+assert(pm.includes('"/api/chats/stream"') && pm.includes('Some(("chat_id", chat_id.clone()))'),
+  "chat_id tidak dikirim lewat rute /api/chats");
 assert(pm.includes("Prompt tidak dikirim"), "binding invalid harus menolak kirim");
 assert(sm.includes("bound_thread_url.as_deref(),\n        )\n        .await\n    };\n    let outcome = auto_resolve_protocol_approvals"),
   "giliran grup harus meneruskan utas tetap tersimpan");
@@ -75,7 +76,7 @@ assert(sm.includes("Alamat yang diminta: {requested_url}"), "gagal buka sesi tid
 // disaring per utas, status/error daemon tidak dibuang.
 assert(!pm.includes('sub_body["chat_id"]') && !pm.includes('sub_body["thread_id"]'),
   "subscribe masih mengirim kunci utas yang ditolak daemon 400");
-assert(!pm.includes('chat_body["thread_id"]'), "thread_id asing masih dikirim ke /chat/stream");
+assert(!pm.includes('chat_body["thread_id"]'), "thread_id asing masih dikirim");
 assert(pm.includes("isi respons daemon kosong"), "isi respons penolakan subscribe tidak ditampilkan");
 assert(pm.includes("utas_terikat=") && pm.includes("chat_id_event=["), "bukti utas balasan tidak tampil di diagnostik");
 assert(pm.includes("if cid != bound"), "event utas lain tidak disaring");
@@ -87,4 +88,16 @@ assert(pm.includes("chat/stream reset {code}: {reason}"), "alasan reset dibuang"
 assert(pm.includes("event_terlihat=["), "diagnostik event tidak tampil saat gagal");
 assert(pm.includes("Diagnostik: {} saw_message_done="), "stream kosong tanpa diagnostik keadaan");
 
+
+// Uji 12:11 WIB (build 113e7dd): daemon menolak chat_id di rute legacy
+// ("legacy routes use session_id; use /api/chats for chat_id").
+// Prompt terikat lewat /api/chats + chat_id; penolakan tegas mencoba
+// bentuk berikutnya, terakhir legacy session_id; respons daemon tampil.
+assert(pm.includes('format!("/api/chats/{chat_id}/stream")'), "bentuk /api/chats/<id>/stream tidak ada");
+assert(pm.includes('Some(("session_id", chat_id.clone()))'), "cadangan legacy session_id tidak ada");
+assert(!pm.includes('"/chat/stream".to_string(), Some(("chat_id"'),
+  "chat_id masih dikirim ke rute legacy /chat/stream");
+assert(pm.includes("fn muse_daemon_route_rejected"), "penjaga penolakan tegas rute tidak ada");
+assert(pm.includes('msg.contains("invalid_params")'), "invalid_params daemon tidak dikenali");
+assert(pm.includes("rute_dicoba=["), "rute yang dicoba/respons daemon tidak tampil saat gagal");
 console.log("test-tujuan-pesan: OK");
