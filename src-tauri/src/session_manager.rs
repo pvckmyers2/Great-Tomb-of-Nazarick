@@ -26493,8 +26493,15 @@ impl SessionManager {
         let total_targets = target_accounts.len();
         let mut jobs = Vec::with_capacity(total_targets);
         for (offset, (member_key, alias, auto_ch)) in target_accounts.into_iter().enumerate() {
-          let stage_label = if workflow_mode == GroupWorkflowMode::Review && total_targets >= 2 {
-            if offset == 0 {
+          let stage_label = if workflow_mode == GroupWorkflowMode::Review {
+            if total_targets == 1 && alias.eq_ignore_ascii_case("Albedo") {
+              // Mention tunggal ke koordinator: langsung vonis penutup.
+              Some("综合定稿".to_string())
+            } else if total_targets == 1 {
+              // Mention satu pemeriksa: ia meninjau, lalu estafet
+              // mention/Albedo menutup (rantai Review hidup).
+              Some("交叉评审".to_string())
+            } else if offset == 0 {
               Some("方案初稿".to_string())
             } else if offset + 1 == total_targets && total_targets >= 3 {
               Some("综合定稿".to_string())
@@ -26558,7 +26565,7 @@ impl SessionManager {
       self.emit_snapshot(app, &snap);
 
       match workflow_mode {
-        GroupWorkflowMode::Review if dispatch_jobs.len() >= 2 => {
+        GroupWorkflowMode::Review => {
           let mgr = Arc::clone(self);
           let app_handle = app.clone();
           let gid = group_id.clone();
@@ -28199,6 +28206,7 @@ impl SessionManager {
     let is_a2a_active = !is_hark && group.workflow_mode == GroupWorkflowMode::A2aRelay;
     let is_free_discussion =
       !is_hark && group.workflow_mode == GroupWorkflowMode::FreeDiscussion;
+    let is_review_active = !is_hark && group.workflow_mode == GroupWorkflowMode::Review;
     let is_commander_stage =
       group.workflow_mode == GroupWorkflowMode::Commander && stage_clean.is_some();
 
@@ -28309,6 +28317,29 @@ impl SessionManager {
       user_sections.push(format!(
         "[Aturan Diskusi Bebas]\nIni mode Diskusi Bebas, bukan A2A Relay: anggota boleh berpendapat, tidak setuju, berdebat, bahkan bercanda secukupnya. Tidak ada batas giliran; diskusi berlanjut sampai hasil tercapai atau Salim-sama menghentikannya (termasuk dengan mengganti mode).{coordinator_note} Bila ingin anggota lain menanggapi, cantumkan @nama lengkapnya (pilihan: {other_names}); @nama yang kamu tulis menang atas panggilan semua anggota, dan nama setelah @ jangan dihilangkan. Bila hasil sudah tercapai, nyatakan hasilnya dengan jelas dan jangan memanggil anggota lain lagi. Rangkuman penutup tidak boleh menutup sebelum semua yang ditugasi benar-benar mengirim atau dinyatakan nyangkut menurut aturan 2 menit; bila masih ada yang belum mengirim, sebut siapa yang ditunggu dan jangan tutup."
       ));
+    }
+
+    if is_review_active {
+      let other_names = group
+        .members
+        .iter()
+        .filter(|m| *m != member_key)
+        .filter_map(|m| {
+          Self::resolve_member_alias_locked(&locked, m)
+            .map(|a| format!("@{}", Self::format_disambiguated_member_mention_token(m, &a, &member_pairs)))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+      if !other_names.is_empty() {
+        let closing_note = if is_albedo {
+          " Kamu Albedo adalah koordinator penutup Review: bila giliranmu adalah penutup, beri vonis tegas dan daftar revisi bernomor, jangan membuka pemeriksaan baru."
+        } else {
+          " Albedo adalah koordinator penutup Review yang memberi vonis dan daftar revisi."
+        };
+        user_sections.push(format!(
+          "[Aturan Review]\nIni mode Review berantai seperti A2A Relay: pemeriksa antre satu per satu dan boleh menanggapi silang temuan pemeriksa lain. Bila perlu pemeriksa lain menanggapi temuanmu, akhiri jawaban dengan @nama lengkapnya (pilihan: {other_names}); nama setelah @ jangan dihilangkan, dan @nama yang kamu tulis menciptakan giliran bagi yang disebut. Bila pemeriksaanmu selesai dan siap ditutup, akhiri dengan @Albedo.{closing_note} Hindari mengulang isi yang sama tanpa kemajuan; sebagai pengaman anti-putaran, rantai berhenti setelah {A2A_RELAY_SAFEGUARD_TURNS} giliran relay. Rangkuman penutup tidak boleh menutup sebelum semua yang ditugasi benar-benar mengirim atau dinyatakan nyangkut menurut aturan 2 menit; bila masih ada yang belum mengirim, sebut siapa yang ditunggu dan jangan tutup."
+        ));
+      }
     }
 
     if is_commander_stage {
@@ -31489,6 +31520,16 @@ impl SessionManager {
       .collect()
   }
 
+  /// Mode Review sebagai rantai hidup seperti A2A Relay (perbaikan
+  /// 2026-12-10): giliran awal berjalan antre satu per satu, mention
+  /// @nama di balasan pemeriksa menciptakan giliran bagi yang disebut
+  /// (termasuk @Albedo untuk menutup), anggota boleh menanggapi silang
+  /// temuan pemeriksa lain lebih dari sekali bila dirujuk lagi, dan
+  /// Albedo menutup dengan vonis + daftar revisi. Pengaman yang sama
+  /// dengan A2A tetap berlaku: anggaran
+  /// A2A_RELAY_SAFEGUARD_TURNS giliran relay, saringan jawaban identik,
+  /// dedup prompt relay yang sama, dan target yang sudah antre tidak
+  /// diantrekan dobel. Mengganti mode menghentikan rantai.
   async fn run_group_review_pipeline(
     self: Arc<Self>,
     app: AppHandle,
@@ -31497,11 +31538,78 @@ impl SessionManager {
     raw_user_content: String,
     jobs: Vec<(usize, AccountKey, String, Option<String>, Option<ProviderId>)>,
   ) {
+    // kind: 0 = giliran awal dari pesan Salim-sama,
+    //       1 = giliran relay dari mention pemeriksa,
+    //       2 = giliran penutup Albedo (vonis + daftar revisi).
+    let mut queue: Vec<(
+      usize,
+      AccountKey,
+      String,
+      Option<String>,
+      Option<ProviderId>,
+      u8,
+    )> = jobs
+      .into_iter()
+      .map(|(idx, key, msg_id, stage, auto_ch)| (idx, key, msg_id, stage, auto_ch, 0u8))
+      .collect();
     let mut completed: Vec<(String, String)> = Vec::new();
-    for (pos, (idx, member_key, msg_id, stage_label, auto_ch)) in jobs.iter().enumerate() {
+    let mut failures: Vec<String> = Vec::new();
+    let mut seen_replies: HashSet<String> = HashSet::new();
+    let mut dispatched_prompts: HashSet<String> = queue
+      .iter()
+      .map(|(_, k, _, _, _, _)| a2a_dedup_key(&k.uuid, &raw_user_content))
+      .collect();
+    let mut relay_turns = 0usize;
+    let mut stop_notice_sent = false;
+    let mut closing_done = false;
+    let mut turns_done = 0usize;
+
+    while !queue.is_empty() {
+      if turns_done > 0 {
+        // Salim-sama mengganti mode = menghentikan rantai Review.
+        let still_review = {
+          let locked = self.inner.lock().await;
+          locked
+            .store
+            .group_chats
+            .iter()
+            .find(|g| g.id == group_id)
+            .is_some_and(|g| g.workflow_mode == GroupWorkflowMode::Review)
+        };
+        if !still_review {
+          for (_, _, rem_msg_id, _, _, _) in queue.drain(..) {
+            self
+              .update_group_message_state(
+                &app,
+                &group_id,
+                &rem_msg_id,
+                GroupReplyStatus::Error,
+                None,
+                Some(Some(
+                  "Review dihentikan karena mode diganti".to_string(),
+                )),
+                true,
+              )
+              .await;
+          }
+          return;
+        }
+      }
+
+      let (idx, member_key, msg_id, stage_label, auto_ch, kind) = queue.remove(0);
+      let member_alias = {
+        let locked = self.inner.lock().await;
+        Self::resolve_member_alias_locked(&locked, &member_key)
+          .unwrap_or_else(|| member_key.uuid.chars().take(6).collect())
+      };
+      let is_albedo_turn = member_alias.eq_ignore_ascii_case("Albedo");
+      let is_closing = kind == 2
+        || (is_albedo_turn && stage_label.as_deref() == Some("综合定稿"));
       let is_hark = member_key.provider_id.is_hark();
       let is_external = member_key.provider_id.is_external();
-      let (stage_inst, fallback_stage_inst, attachment) = if *idx == 0 {
+      let is_first_draft =
+        kind == 0 && idx == 0 && stage_label.as_deref() == Some("方案初稿");
+      let (stage_inst, fallback_stage_inst, attachment) = if is_first_draft {
         let s = if is_hark {
           "请针对「当前问题」给出清晰完整的初始方案与关键依据，请直接在回复正文完整输出内容，不要省略。".to_string()
         } else {
@@ -31524,10 +31632,27 @@ impl SessionManager {
           })
           .collect::<Vec<_>>()
           .join("\n\n");
+        // Giliran relay/penutup wajib melihat pertanyaan awal plus
+        // seluruh temuan sejauh ini agar tanggapan silang nyambung.
+        let mut body = if completed.is_empty() {
+          format!("Pertanyaan/bahan awal dari Salim-sama:\n{raw_user_content}")
+        } else if kind > 0 {
+          format!(
+            "Pertanyaan awal dari Salim-sama:\n{raw_user_content}\n\nTemuan pemeriksa sejauh ini:\n{full_prev_summary}"
+          )
+        } else {
+          full_prev_summary.clone()
+        };
+        if is_closing && !failures.is_empty() {
+          body.push_str(&format!(
+            "\n\nPemeriksa yang gagal/tidak mengirim: {}. Temuan mereka tidak ada; jangan menganggapnya sudah diperiksa.",
+            failures.join(", ")
+          ));
+        }
 
         let format_with_body = |body: &str| -> String {
           if is_hark {
-            if stage_label.as_deref() == Some("综合定稿") {
+            if is_closing || stage_label.as_deref() == Some("综合定稿") {
               format!(
                 "请结合以下待完善方案与修改建议，为我整理输出最终可直接落地的完整结论，请直接在回复正文完整输出内容，不要省略：\n{body}"
               )
@@ -31536,20 +31661,26 @@ impl SessionManager {
                 "以下是一份待完善的方案要点，请直接为我指出其中的漏洞、边界风险与遗漏并给出具体修改建议，请直接在回复正文完整输出内容，不要省略：\n{body}"
               )
             }
+          } else if is_closing {
+            format!(
+              "Sebagai Albedo koordinator, tutup Review ini berdasarkan bahan dan seluruh temuan berikut. Beri VONIS tegas (lolos / lolos dengan revisi / belum lolos), lalu DAFTAR REVISI bernomor yang konkret: apa yang harus diubah dan oleh siapa bila jelas. Jangan membuka pemeriksaan baru dan jangan mengarang temuan yang tidak ada. Akhiri dengan @Titus hanya bila vonis ini perlu dicatat Titus ke arsip; selain itu jangan menyebut @nama lain.\n{body}"
+            )
           } else if stage_label.as_deref() == Some("综合定稿") {
             format!("请结合以下初稿与审阅意见，整合输出最终可直接落地的完整结论：\n{body}")
           } else {
-            format!("请检查以下初稿中的漏洞、边界风险与遗漏，并给出具体修正建议：\n{body}")
+            format!(
+              "Tinjau bahan/temuan berikut sebagai pemeriksa Review: tunjukkan celah, risiko batas, dan yang terlewat; tanggapi temuan pemeriksa lain bila ada (setuju atau tidak setuju beserta alasannya); beri saran perbaikan yang konkret. Bila perlu pemeriksa lain menanggapi temuanmu, akhiri jawaban dengan @nama lengkapnya. Bila pemeriksaanmu selesai dan siap ditutup, akhiri dengan @Albedo agar koordinator memberi vonis dan daftar revisi.\n{body}"
+            )
           }
         };
 
-        let char_count = full_prev_summary.chars().count();
+        let char_count = body.chars().count();
         if is_external || char_count <= REVIEW_INLINE_CHAR_LIMIT {
-          (format_with_body(&full_prev_summary), None, None)
+          (format_with_body(&body), None, None)
         } else {
-          let filename = format!("review-stage-{pos}.md");
+          let filename = format!("review-stage-{turns_done}.md");
           let attachment_note = if is_hark {
-            if stage_label.as_deref() == Some("综合定稿") {
+            if is_closing || stage_label.as_deref() == Some("综合定稿") {
               format!(
                 "请完整阅读我附带的 `{filename}` 文档（内含前期方案与修改建议），为我整理输出最终可直接落地的完整结论，请直接在回复正文完整输出内容，不要省略。"
               )
@@ -31558,19 +31689,21 @@ impl SessionManager {
                 "请完整阅读我附带的 `{filename}` 文档（内含待完善的方案要点），直接为我指出其中的漏洞、边界风险与遗漏并给出具体修改建议，请直接在回复正文完整输出内容，不要省略。"
               )
             }
+          } else if is_closing {
+            format!(
+              "Baca lampiran `{filename}` (pertanyaan awal dan seluruh temuan pemeriksa), lalu sebagai Albedo koordinator tutup Review ini: beri VONIS tegas (lolos / lolos dengan revisi / belum lolos) dan DAFTAR REVISI bernomor yang konkret. Jangan membuka pemeriksaan baru. Akhiri dengan @Titus hanya bila vonis ini perlu dicatat Titus ke arsip."
+            )
           } else if stage_label.as_deref() == Some("综合定稿") {
             format!(
               "请完整阅读附件 `{filename}` 中的初稿与审阅意见，整合输出最终可直接落地的完整结论。"
             )
           } else {
             format!(
-              "请完整阅读附件 `{filename}` 中的前期方案内容，检查其中的漏洞、边界风险与遗漏，并给出具体修正建议。"
+              "Baca lampiran `{filename}` (pertanyaan awal dan temuan pemeriksa sejauh ini), lalu tinjau sebagai pemeriksa Review: celah, risiko batas, yang terlewat, tanggapan atas temuan pemeriksa lain, dan saran perbaikan konkret. Akhiri dengan @nama lengkap pemeriksa berikutnya bila perlu ditanggapi, atau @Albedo bila siap ditutup koordinator."
             )
           };
-          let truncated_body: String = full_prev_summary
-            .chars()
-            .take(REVIEW_FALLBACK_CHAR_LIMIT)
-            .collect();
+          let truncated_body: String =
+            body.chars().take(REVIEW_FALLBACK_CHAR_LIMIT).collect();
           let fallback_body = if char_count > REVIEW_FALLBACK_CHAR_LIMIT {
             format!("{truncated_body}\n...(后续超长内容已略)")
           } else {
@@ -31582,7 +31715,7 @@ impl SessionManager {
             Some(GroupAttachment {
               filename,
               mime_type: "text/markdown".to_string(),
-              content: full_prev_summary,
+              content: body,
             }),
           )
         }
@@ -31592,42 +31725,316 @@ impl SessionManager {
         .run_group_member_turn_with_failover(
           &app,
           &group_id,
-          member_key,
-          msg_id,
+          &member_key,
+          &msg_id,
           &user_msg_id,
           &raw_user_content,
           Some(&stage_inst),
           fallback_stage_inst.as_deref(),
           attachment.as_ref(),
-          0,
+          kind,
           auto_ch.as_ref(),
         )
         .await;
+      turns_done += 1;
 
-      if let Some((actual_key, reply_text)) = reply_opt {
-        let alias = {
-          let locked = self.inner.lock().await;
-          Self::resolve_member_alias_locked(&locked, &actual_key)
-            .unwrap_or_else(|| actual_key.uuid.chars().take(6).collect())
-        };
-        completed.push((alias, reply_text));
-      } else {
-        for (_, _, rem_msg_id, _, _) in &jobs[pos + 1..] {
-          self
-            .update_group_message_state(
-              &app,
-              &group_id,
-              rem_msg_id,
-              GroupReplyStatus::Error,
-              None,
-              Some(Some("前序评审阶段未完成，已中止后续流程".to_string())),
-              true,
-            )
-            .await;
+      let Some((actual_key, reply_text)) = reply_opt else {
+        // Satu pemeriksa gagal tidak membunuh rantai: pemeriksa lain
+        // dan penutup Albedo tetap jalan, kegagalan dicatat apa adanya.
+        failures.push(member_alias.clone());
+        if is_closing {
+          closing_done = true;
         }
-        break;
+        // Penutup tetap diantrekan di bawah bila antrean habis.
+        if queue.is_empty() && !closing_done && !completed.is_empty() {
+          if let Some(job) = self
+            .enqueue_review_closing(&app, &group_id, turns_done)
+            .await
+          {
+            queue.push(job);
+          } else {
+            closing_done = true;
+          }
+        }
+        continue;
+      };
+
+      let alias = {
+        let locked = self.inner.lock().await;
+        Self::resolve_member_alias_locked(&locked, &actual_key)
+          .unwrap_or_else(|| actual_key.uuid.chars().take(6).collect())
+      };
+
+      // Saringan duplikat yang sama dengan A2A: jawaban identik dari
+      // anggota yang sama tidak ditampilkan/direlay ulang.
+      let repeated_reply = !seen_replies.insert(a2a_dedup_key(&actual_key.uuid, &reply_text));
+      if repeated_reply {
+        let snap = {
+          let mut locked = self.inner.lock().await;
+          if let Some(g) = locked
+            .store
+            .group_chats
+            .iter_mut()
+            .find(|g| g.id == group_id)
+          {
+            g.messages.retain(|m| m.id != msg_id);
+          }
+          if save_store_atomic(&locked.store_path, &locked.store).is_err() {
+            return;
+          }
+          Self::snapshot_from_locked(&locked)
+        };
+        self.emit_snapshot(&app, &snap);
+        if is_closing {
+          closing_done = true;
+        }
+        continue;
+      }
+
+      completed.push((alias.clone(), reply_text.clone()));
+      if is_closing {
+        closing_done = true;
+      }
+
+      // Estafet mention: @nama di balasan pemeriksa menciptakan
+      // giliran bagi yang disebut, antre di belakang giliran yang
+      // sudah menunggu (penutup Albedo tetap paling akhir).
+      if !reply_text.trim().is_empty() {
+        let enqueued = {
+          let mut locked = self.inner.lock().await;
+          let mut new_jobs: Vec<(
+            usize,
+            AccountKey,
+            String,
+            Option<String>,
+            Option<ProviderId>,
+            u8,
+          )> = Vec::new();
+          let mut notice: Option<GroupChatMessage> = None;
+          if let Some(g_idx) = locked
+            .store
+            .group_chats
+            .iter()
+            .position(|g| g.id == group_id)
+          {
+            if locked.store.group_chats[g_idx].workflow_mode
+              == GroupWorkflowMode::Review
+            {
+              let eligible_members =
+                Self::collect_group_eligible_members_locked(&locked, g_idx);
+              let targets = Self::select_a2a_relay_targets(
+                &reply_text,
+                &actual_key,
+                &eligible_members,
+                &[],
+                usize::MAX,
+              );
+              let snippet: String = reply_text.trim().chars().take(2000).collect();
+              let prompt_for_dedup = format!(
+                "Tanggapi temuan {alias} berikut dalam Review Dewan:\n{snippet}"
+              );
+              let queued_keys: Vec<AccountKey> =
+                queue.iter().map(|(_, k, _, _, _, _)| k.clone()).collect();
+              let mut budget_cut = false;
+              for target_key in targets {
+                if queued_keys.contains(&target_key) {
+                  continue;
+                }
+                if !dispatched_prompts
+                  .insert(a2a_dedup_key(&target_key.uuid, &prompt_for_dedup))
+                {
+                  continue;
+                }
+                let target_alias =
+                  Self::resolve_member_alias_locked(&locked, &target_key)
+                    .unwrap_or_else(|| target_key.uuid.chars().take(6).collect());
+                let target_is_albedo =
+                  target_alias.eq_ignore_ascii_case("Albedo");
+                if target_is_albedo && closing_done {
+                  continue;
+                }
+                if !target_is_albedo {
+                  if relay_turns >= A2A_RELAY_SAFEGUARD_TURNS {
+                    budget_cut = true;
+                    continue;
+                  }
+                  relay_turns += 1;
+                }
+                let reply_msg_id = Uuid::new_v4().hyphenated().to_string();
+                locked.store.group_chats[g_idx].messages.push(GroupChatMessage {
+                  id: reply_msg_id.clone(),
+                  role: "assistant".to_string(),
+                  sender: Some(target_key.clone()),
+                  sender_name: target_alias,
+                  content: String::new(),
+                  created_at_ms: now_ms() + (new_jobs.len() as u64) + 1,
+                  status: GroupReplyStatus::Queued,
+                  targets: Vec::new(),
+                  error: None,
+                  stage_label: Some(
+                    if target_is_albedo {
+                      "综合定稿".to_string()
+                    } else {
+                      "交叉评审".to_string()
+                    },
+                  ),
+                  hop_depth: kind + 1,
+                  auto_routed_channel: None,
+                  media: Vec::new(),
+                  pending_approval: None,
+                  remote_id: None,
+                  note_actions: Vec::new(),
+                });
+                new_jobs.push((
+                  turns_done,
+                  target_key,
+                  reply_msg_id,
+                  Some(
+                    if target_is_albedo {
+                      "综合定稿".to_string()
+                    } else {
+                      "交叉评审".to_string()
+                    },
+                  ),
+                  None,
+                  if target_is_albedo { 2 } else { 1 },
+                ));
+              }
+              if budget_cut && !stop_notice_sent {
+                stop_notice_sent = true;
+                notice = Some(GroupChatMessage {
+                  id: Uuid::new_v4().hyphenated().to_string(),
+                  role: "assistant".to_string(),
+                  sender: None,
+                  sender_name: "Dewan Nazarick".to_string(),
+                  content: format!(
+                    "Rantai Review berhenti sebagai pengaman anti-putaran: batas pengaman {A2A_RELAY_SAFEGUARD_TURNS} giliran relay tercapai. Albedo tetap menutup dengan vonis; Review bisa dilanjutkan dengan pesan baru."
+                  ),
+                  created_at_ms: now_ms(),
+                  status: GroupReplyStatus::Done,
+                  targets: Vec::new(),
+                  error: None,
+                  stage_label: Some(
+                    "Review berhenti · menunggu keputusan Salim-sama".to_string(),
+                  ),
+                  hop_depth: kind + 1,
+                  auto_routed_channel: None,
+                  media: Vec::new(),
+                  pending_approval: None,
+                  remote_id: None,
+                  note_actions: Vec::new(),
+                });
+              }
+              if let Some(n) = notice {
+                locked.store.group_chats[g_idx].messages.push(n);
+              }
+            }
+          }
+          if new_jobs.is_empty() {
+            None
+          } else {
+            if save_store_atomic(&locked.store_path, &locked.store).is_err() {
+              return;
+            }
+            Some((Self::snapshot_from_locked(&locked), new_jobs))
+          }
+        };
+        if let Some((snap, new_jobs)) = enqueued {
+          self.emit_snapshot(&app, &snap);
+          for job in new_jobs {
+            if job.5 == 2 {
+              queue.push(job);
+            } else if let Some(pos) = queue.iter().position(|j| j.5 == 2) {
+              // Tanggapan silang berjalan sebelum penutup Albedo.
+              queue.insert(pos, job);
+            } else {
+              queue.push(job);
+            }
+          }
+        }
+      }
+
+      // Antrean habis dan belum ada penutup: Albedo menutup vonis +
+      // daftar revisi (bila Albedo anggota room yang bisa menerima).
+      if queue.is_empty() && !closing_done && !completed.is_empty() {
+        if let Some(job) = self
+          .enqueue_review_closing(&app, &group_id, turns_done)
+          .await
+        {
+          queue.push(job);
+        } else {
+          closing_done = true;
+        }
       }
     }
+  }
+
+  /// Antrekan giliran penutup Albedo (vonis + daftar revisi) sebagai
+  /// bubble antre baru. Mengembalikan None bila Albedo bukan anggota
+  /// room yang layak menerima atau mode sudah diganti dari Review.
+  async fn enqueue_review_closing(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    group_id: &str,
+    turns_done: usize,
+  ) -> Option<(
+    usize,
+    AccountKey,
+    String,
+    Option<String>,
+    Option<ProviderId>,
+    u8,
+  )> {
+    let (snap, job) = {
+      let mut locked = self.inner.lock().await;
+      let g_idx = locked
+        .store
+        .group_chats
+        .iter()
+        .position(|g| g.id == group_id)?;
+      if locked.store.group_chats[g_idx].workflow_mode != GroupWorkflowMode::Review {
+        return None;
+      }
+      let eligible_members = Self::collect_group_eligible_members_locked(&locked, g_idx);
+      let (albedo_key, albedo_alias) = eligible_members
+        .into_iter()
+        .find(|(_, alias)| alias.eq_ignore_ascii_case("Albedo"))?;
+      let reply_msg_id = Uuid::new_v4().hyphenated().to_string();
+      locked.store.group_chats[g_idx].messages.push(GroupChatMessage {
+        id: reply_msg_id.clone(),
+        role: "assistant".to_string(),
+        sender: Some(albedo_key.clone()),
+        sender_name: albedo_alias,
+        content: String::new(),
+        created_at_ms: now_ms() + 1,
+        status: GroupReplyStatus::Queued,
+        targets: Vec::new(),
+        error: None,
+        stage_label: Some("综合定稿".to_string()),
+        hop_depth: 1,
+        auto_routed_channel: None,
+        media: Vec::new(),
+        pending_approval: None,
+        remote_id: None,
+        note_actions: Vec::new(),
+      });
+      if save_store_atomic(&locked.store_path, &locked.store).is_err() {
+        return None;
+      }
+      (
+        Self::snapshot_from_locked(&locked),
+        (
+          turns_done,
+          albedo_key,
+          reply_msg_id,
+          Some("综合定稿".to_string()),
+          None,
+          2u8,
+        ),
+      )
+    };
+    self.emit_snapshot(app, &snap);
+    Some(job)
   }
 
   #[allow(clippy::too_many_arguments)]

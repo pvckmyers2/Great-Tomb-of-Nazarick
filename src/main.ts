@@ -11340,7 +11340,7 @@ function formatComposerHintText(
     workflowMode === "commander"
       ? `Commander (maks. ${maxRelayHops} ronde)`
       : workflowMode === "review"
-        ? "Review (draf → tinjauan → final)"
+        ? "Review (rantai pemeriksa → vonis Albedo)"
         : workflowMode === "a2a_relay"
           ? "A2A Relay (antre satu per satu, pengaman anti-putaran)"
           : workflowMode === "free_discussion"
