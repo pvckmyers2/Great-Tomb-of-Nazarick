@@ -14,7 +14,7 @@
 // hanya diteruskan ke sidecar lewat pipa stdin — tidak ke browser/log.
 // Balasan asli tetap hanya terbukti dengan cookie asli di host online.
 import { createServer } from "node:http";
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, pbkdf2Sync, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -458,6 +458,74 @@ async function restoreBackup(data) {
   return { masuk, dilewati, perluLogin, detail };
 }
 
+// Pulihkan file .maam (cadangan terenkripsi bawaan app Android lama):
+// envelope EncryptedSyncEnvelope di src-tauri/src/sync_bundle.rs —
+// magic MAAM_SYNC v1, PBKDF2-HMAC-SHA256 (iterations dari envelope),
+// AES-256-GCM (tag 16 byte di ekor ciphertext). Payload SyncBundlePayload:
+// accounts[] (providerId/uuid/alias/proxyUrl) + accountCookies berkunci
+// "provider:uuid" berisi ImportedCookieSpec (name/value/domain/path/
+// secure/httpOnly/sameSite/maxAgeSecs). Passphrase hanya dipakai sesaat
+// untuk dekripsi di server: tidak dilog, tidak disimpan. Dekripsi gagal
+// (passphrase salah/file rusak) -> error sebelum state disentuh sama sekali.
+function decryptMaam(content, passphrase) {
+  const pass = String(passphrase ?? "").trim();
+  if (pass.length < 4) throw new Error("Passphrase cadangan .maam wajib diisi (minimal 4 karakter, sama seperti saat Export backup di Android).");
+  if (Buffer.byteLength(pass) > 256) throw new Error("Passphrase cadangan .maam terlalu panjang.");
+  let env = content;
+  if (typeof content === "string") {
+    if (content.length > 16 * 1024 * 1024) throw new Error("File cadangan .maam terlalu besar.");
+    try { env = JSON.parse(content.trim()); } catch { throw new Error("File bukan cadangan .maam yang valid."); }
+  }
+  if (!env || env.magic !== "MAAM_SYNC" || env.version !== 1)
+    throw new Error("File bukan cadangan .maam Nazarick (magic MAAM_SYNC versi 1 tidak ditemukan).");
+  if (env.cipher !== "aes-256-gcm" || env.kdf !== "pbkdf2-sha256")
+    throw new Error("Algoritme enkripsi cadangan .maam tidak didukung.");
+  const iterations = Number(env.iterations);
+  if (!Number.isInteger(iterations) || iterations < 10_000 || iterations > 1_000_000)
+    throw new Error("Parameter enkripsi cadangan .maam tidak valid.");
+  const salt = Buffer.from(String(env.saltB64 || ""), "base64");
+  const nonce = Buffer.from(String(env.nonceB64 || ""), "base64");
+  const ciphertext = Buffer.from(String(env.ciphertextB64 || ""), "base64");
+  if (!salt.length || nonce.length !== 12 || ciphertext.length <= 16)
+    throw new Error("File cadangan .maam rusak (salt/nonce/ciphertext tidak valid).");
+  const key = pbkdf2Sync(pass, salt, iterations, 32, "sha256");
+  let plaintext;
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", key, nonce);
+    decipher.setAuthTag(ciphertext.subarray(ciphertext.length - 16));
+    plaintext = Buffer.concat([decipher.update(ciphertext.subarray(0, ciphertext.length - 16)), decipher.final()]);
+  } catch {
+    throw new Error("Passphrase cadangan .maam salah atau file rusak; tidak ada akun yang diubah.");
+  }
+  let payload;
+  try { payload = JSON.parse(plaintext.toString("utf8")); } catch { throw new Error("Isi cadangan .maam tidak bisa dibaca."); }
+  if (!payload || !Array.isArray(payload.accounts))
+    throw new Error("Isi cadangan .maam tidak berisi daftar akun.");
+  return payload;
+}
+function maamToBackup(payload) {
+  const accountCookies = payload.accountCookies || {};
+  const nowSecs = Math.floor(Date.now() / 1000);
+  return {
+    app: "nazarick-backup", version: 1, exportedAt: payload.exportedAtMs || Date.now(),
+    accounts: payload.accounts
+      .filter((acc) => !acc?.providerId || acc.providerId === "muse")
+      .map((acc) => {
+        const specs = accountCookies[`${acc.providerId || "muse"}:${acc.uuid}`]
+          || Object.entries(accountCookies).find(([k]) => k.endsWith(":" + acc.uuid))?.[1] || [];
+        return {
+          name: String(acc.alias || "").trim(), email: "",
+          proxyUrl: acc.proxyUrl || "", hasMetaCookies: specs.length > 0,
+          cookies: specs.map((c) => ({
+            name: c.name, value: c.value, domain: c.domain, path: c.path || "/",
+            secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite || undefined,
+            ...(c.maxAgeSecs != null ? { expirationDate: nowSecs + Number(c.maxAgeSecs) } : {}),
+          })),
+        };
+      }),
+  };
+}
+
 async function handleInvoke(cmd, args = {}) {
   switch (cmd) {
     case "get_manager_state": return snapshot();
@@ -579,7 +647,12 @@ createServer(async (req, res) => {
   if (url.pathname === "/api/restore" && req.method === "POST") {
     try {
       const data = JSON.parse(await readBody(req) || "{}");
-      const result = await restoreBackup(data);
+      // Dua jalur: JSON nazarick-backup langsung, atau file .maam
+      // terenkripsi ({format:"maam",content,passphrase} / envelope MAAM_SYNC).
+      const backup = data?.format === "maam" || data?.magic === "MAAM_SYNC"
+        ? maamToBackup(decryptMaam(data.content ?? data, data.passphrase))
+        : data;
+      const result = await restoreBackup(backup);
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify({ ok: true, result }));
     } catch (e) {

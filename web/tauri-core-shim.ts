@@ -46,9 +46,11 @@ localStorage.setItem = (key: string, value: string) => {
 };
 
 // --- Cadangan & Pulihkan (web saja) ---
-// Format sama dengan app Android: nazarick-backup v1. Tombol melayang di
-// kanan bawah; file cadangan berisi cookie login, hanya terunduh/terunggah
-// di balik gerbang kata sandi server.
+// Format sama dengan app Android: nazarick-backup v1, plus file .maam
+// terenkripsi bawaan Android lama (passphrase diminta lewat input
+// password, hanya dikirim ke server untuk dekripsi, tidak disimpan).
+// Tombol melayang di kanan bawah; file cadangan berisi cookie login,
+// hanya terunduh/terunggah di balik gerbang kata sandi server.
 try {
   const nazBackupUi = () => {
     if (document.getElementById("naz-backup-ui")) return;
@@ -68,16 +70,48 @@ try {
     btnBackup.title = "Unduh file cadangan akun + cookie (format sama dengan app Android)";
     btnBackup.onclick = () => { window.location.href = "/api/backup"; };
     const btnRestore = mk("Pulihkan");
-    btnRestore.title = "Pulihkan file cadangan dari app Android";
+    btnRestore.title = "Pulihkan file cadangan dari app Android (JSON Nazarick atau .maam terenkripsi)";
     const file = document.createElement("input");
-    file.type = "file"; file.accept = ".json,application/json"; file.style.display = "none";
+    file.type = "file"; file.accept = ".json,.maam,application/json"; file.style.display = "none";
+    const askPassphrase = () => new Promise<string | null>((resolve) => {
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;font-family:Georgia,serif";
+      const card = document.createElement("div");
+      card.style.cssText = "background:#17142a;color:#F5F1E6;border:1px solid #C9A227;border-radius:12px;padding:18px;width:min(88vw,340px)";
+      const title = document.createElement("div");
+      title.textContent = "Passphrase cadangan .maam";
+      title.style.cssText = "color:#D4AF37;font-size:16px;margin-bottom:8px";
+      const hint = document.createElement("div");
+      hint.textContent = "Masukkan passphrase yang sama seperti saat Export backup di Android. Passphrase hanya dipakai membuka file ini dan tidak disimpan.";
+      hint.style.cssText = "font-size:13px;margin-bottom:10px";
+      const input = document.createElement("input");
+      input.type = "password"; input.autocomplete = "off"; input.placeholder = "Passphrase cadangan";
+      input.style.cssText = "width:100%;box-sizing:border-box;padding:11px;border-radius:8px;background:#0B0B0E;color:#F5F1E6;border:1px solid #C9A227";
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;margin-top:12px;justify-content:flex-end";
+      const cancel = mk("Batal"); const ok = mk("Pulihkan");
+      const done = (v: string | null) => { input.value = ""; wrap.remove(); resolve(v); };
+      cancel.onclick = () => done(null);
+      ok.onclick = () => done(input.value);
+      input.onkeydown = (e) => { if (e.key === "Enter") done(input.value); if (e.key === "Escape") done(null); };
+      row.append(cancel, ok); card.append(title, hint, input, row); wrap.append(card);
+      document.body.append(wrap); input.focus();
+    });
     btnRestore.onclick = () => file.click();
     file.onchange = async () => {
       const f = file.files?.[0]; file.value = "";
       if (!f) return;
       try {
-        const data = JSON.parse(await f.text());
-        const res = await fetch("/api/restore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+        const text = await f.text();
+        let data: unknown;
+        try { data = JSON.parse(text); } catch { throw new Error("File cadangan tidak bisa dibaca."); }
+        let body: unknown = data;
+        if (f.name.toLowerCase().endsWith(".maam") || (data as { magic?: string })?.magic === "MAAM_SYNC") {
+          const passphrase = await askPassphrase();
+          if (passphrase === null) { show("Pulihkan dibatalkan."); return; }
+          body = { format: "maam", content: text, passphrase };
+        }
+        const res = await fetch("/api/restore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
         const out = await res.json();
         if (!out.ok) throw new Error(out.error || "Pulihkan gagal.");
         const r = out.result;
