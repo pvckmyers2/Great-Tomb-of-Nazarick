@@ -69,4 +69,18 @@ assert(sm.includes("alamat diminta:"), "pencatatan alamat yang diminta tidak ada
 assert(sm.includes("Alamat utas yang diminta:"), "alamat diminta tidak tampil saat gagal");
 assert(sm.includes("Alamat yang diminta: {requested_url}"), "gagal buka sesi tidak menampilkan alamat");
 
+// Uji 11:26 WIB gagal di jalan bersih: protocol direct bukan mengetik di
+// WebView, melainkan POST /chat/stream; subscribe harus memakai kunci
+// utas yang sama, ack ditunggu, dan status/error daemon tidak dibuang.
+assert(pm.includes('sub_body["chat_id"]') && pm.includes('sub_body["thread_id"]'),
+  "subscribe tidak memakai kunci utas");
+assert(pm.includes('chat_body["thread_id"]'), "thread_id tidak dikirim ke /chat/stream");
+assert(pm.includes("conn.await_subscribe_ack(Duration::from_secs(2)).await;\n  if let Some(status) = conn.diag_subscribe_status"),
+  "ack subscribe tidak ditunggu sebelum prompt dikirim");
+assert(pm.includes("diag_chat_status = Some(status)"), "status chat/stream dibuang");
+assert(pm.includes("Protocol direct Muse ditolak daemon"), "penolakan daemon tidak terlihat");
+assert(pm.includes("chat/stream reset {code}: {reason}"), "alasan reset dibuang");
+assert(pm.includes("event_terlihat=["), "diagnostik event tidak tampil saat gagal");
+assert(pm.includes("Diagnostik: {} saw_message_done="), "stream kosong tanpa diagnostik keadaan");
+
 console.log("test-tujuan-pesan: OK");

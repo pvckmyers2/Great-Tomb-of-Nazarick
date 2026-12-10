@@ -936,6 +936,13 @@ struct MuseNoiseConn {
   sub_line_buf: String,
   queued_sub_lines: VecDeque<String>,
   ended_stream_ids: HashSet<u64>,
+  // Diagnostik tujuan pesan (uji 11:26 WIB gagal tanpa jejak): keadaan
+  // sebenarnya yang dilihat protocol direct, ditampilkan saat gagal.
+  diag_subscribe_status: Option<u64>,
+  diag_chat_status: Option<u64>,
+  diag_chat_error: Option<String>,
+  diag_event_names: Vec<String>,
+  diag_raw_line: Option<String>,
 }
 
 impl MuseNoiseConn {
@@ -1093,6 +1100,24 @@ impl MuseNoiseConn {
     }
   }
 
+  fn diag_note_event(&mut self, name: &str) {
+    let name = if name.trim().is_empty() { "(tanpa event)" } else { name.trim() };
+    if self.diag_event_names.len() < 12 && !self.diag_event_names.iter().any(|n| n == name) {
+      self.diag_event_names.push(name.to_string());
+    }
+  }
+
+  fn diag_summary(&self) -> String {
+    format!(
+      "subscribe_status={} chat_stream_status={} event_terlihat=[{}] error_tercatat={} baris_mentah_terakhir={}",
+      self.diag_subscribe_status.map(|v| v.to_string()).unwrap_or_else(|| "-".to_string()),
+      self.diag_chat_status.map(|v| v.to_string()).unwrap_or_else(|| "-".to_string()),
+      self.diag_event_names.join(", "),
+      self.diag_chat_error.as_deref().unwrap_or("-"),
+      self.diag_raw_line.as_deref().unwrap_or("-"),
+    )
+  }
+
   async fn await_subscribe_ack(&mut self, timeout: Duration) {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
@@ -1101,7 +1126,19 @@ impl MuseNoiseConn {
         break;
       }
       match self.read_next_event(deadline - now).await {
-        Ok(MuseStreamEvent::Response { stream_id: 1, body, .. }) => {
+        Ok(MuseStreamEvent::Response {
+          stream_id: 1,
+          status,
+          body,
+          ..
+        }) => {
+          self.diag_subscribe_status = Some(status);
+          if !(200..300).contains(&status) {
+            self.diag_chat_error = Some(format!(
+              "subscribe HTTP {status}: {}",
+              String::from_utf8_lossy(&body).chars().take(300).collect::<String>()
+            ));
+          }
           self.push_sub_bytes(&body);
           break;
         }
@@ -1884,6 +1921,11 @@ async fn connect_muse_noise(
     sub_line_buf: String::new(),
     queued_sub_lines: VecDeque::new(),
     ended_stream_ids: HashSet::new(),
+    diag_subscribe_status: None,
+    diag_chat_status: None,
+    diag_chat_error: None,
+    diag_event_names: Vec::new(),
+    diag_raw_line: None,
   })
 }
 
@@ -3491,9 +3533,15 @@ async fn process_muse_event_line(
   hard_deadline: tokio::time::Instant,
 ) -> Option<ProtocolOutcome<ProtocolReply>> {
   let Ok(ev) = serde_json::from_str::<Value>(line) else {
+    conn.diag_note_event("(bukan JSON)");
+    conn.diag_raw_line = Some(line.chars().take(300).collect());
     return None;
   };
   let ev_name = ev.get("event").and_then(|v| v.as_str()).unwrap_or("");
+  conn.diag_note_event(ev_name);
+  if ev_name.is_empty() {
+    conn.diag_raw_line = Some(line.chars().take(300).collect());
+  }
   let ev_low = ev_name.to_ascii_lowercase();
   let payload = ev.get("payload").unwrap_or(&Value::Null);
   let is_subagent = is_muse_subagent_event(&ev, payload);
@@ -4422,10 +4470,22 @@ async fn stream_muse_reply(
     match ev {
       MuseStreamEvent::Response {
         stream_id,
+        status,
         body,
         end_body,
-        ..
       } => {
+        if chat_stream_id == Some(stream_id) {
+          conn.diag_chat_status = Some(status);
+          if !(200..300).contains(&status) {
+            let snippet: String = String::from_utf8_lossy(&body).chars().take(300).collect();
+            conn.diag_chat_error = Some(format!("chat/stream HTTP {status}: {snippet}"));
+            return ProtocolOutcome::FallbackWebView(format!(
+              "Protocol direct Muse ditolak daemon: {}. Diagnostik: {}",
+              conn.diag_chat_error.as_deref().unwrap_or("-"),
+              conn.diag_summary()
+            ));
+          }
+        }
         if chat_stream_id == Some(stream_id) && end_body {
           state.chat_stream_ended = true;
           if state.saw_message_done
@@ -4457,7 +4517,14 @@ async fn stream_muse_reply(
         }
         conn.push_sub_bytes(&data);
       }
-      MuseStreamEvent::Reset { stream_id, .. } => {
+      MuseStreamEvent::Reset {
+        stream_id,
+        code,
+        reason,
+      } => {
+        if chat_stream_id == Some(stream_id) {
+          conn.diag_chat_error = Some(format!("chat/stream reset {code}: {reason}"));
+        }
         if chat_stream_id == Some(stream_id) {
           state.chat_stream_ended = true;
           if state.saw_message_done
@@ -4531,7 +4598,14 @@ async fn stream_muse_reply(
       "[muse-stream] exit reason=fallback_empty elapsed={}s",
       started_at.elapsed().as_secs()
     );
-    ProtocolOutcome::FallbackWebView("Protocol direct Muse selesai tanpa balasan (stream berakhir kosong); prompt tidak terkonfirmasi mendarat di utas tujuan.".to_string())
+    ProtocolOutcome::FallbackWebView(format!(
+      "Protocol direct Muse selesai tanpa balasan (stream berakhir kosong); prompt tidak terkonfirmasi mendarat di utas tujuan. Diagnostik: {} saw_message_done={} chat_stream_ended={} aktivitas_terakhir={} elapsed={}s",
+      conn.diag_summary(),
+      state.saw_message_done,
+      state.chat_stream_ended,
+      state.last_activity_code,
+      started_at.elapsed().as_secs()
+    ))
   }
 }
 
@@ -4618,12 +4692,29 @@ pub async fn send_and_stream_reply_with_auto_approve(
     ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
   };
 
-  let sub_body = serde_json::json!({ "delta_stream": true }).to_string();
+  // Subscribe wajib memakai kunci utas yang sama dan ack-nya ditunggu
+  // sebelum prompt dikirim: tanpa itu event balasan utas tetap bisa
+  // tidak pernah tiba (uji 11:26 WIB: stream berakhir kosong).
+  let mut sub_body = serde_json::json!({ "delta_stream": true });
+  if let Some(chat_id) = &bound_chat_id {
+    sub_body["chat_id"] = serde_json::json!(chat_id);
+    sub_body["thread_id"] = serde_json::json!(chat_id);
+  }
+  let sub_body = sub_body.to_string();
   if let Err(e) = conn
     .send_request_with_id(1, SERVICE_DAEMON, "POST", "/chat/subscribe", sub_body.as_bytes())
     .await
   {
     return ProtocolOutcome::FallbackWebView(format!("Muse chat.subscribe 发送失败: {e}"));
+  }
+  conn.await_subscribe_ack(Duration::from_secs(2)).await;
+  if let Some(status) = conn.diag_subscribe_status {
+    if !(200..300).contains(&status) {
+      return ProtocolOutcome::FallbackWebView(format!(
+        "Protocol direct Muse subscribe ditolak daemon. Diagnostik: {}",
+        conn.diag_summary()
+      ));
+    }
   }
 
   let mut items = if attachments.is_empty() {
@@ -4646,6 +4737,7 @@ pub async fn send_and_stream_reply_with_auto_approve(
   });
   if let Some(chat_id) = &bound_chat_id {
     chat_body["chat_id"] = serde_json::json!(chat_id);
+    chat_body["thread_id"] = serde_json::json!(chat_id);
   }
   let chat_body = chat_body.to_string();
   let stream_sid = conn.alloc_stream_id();
