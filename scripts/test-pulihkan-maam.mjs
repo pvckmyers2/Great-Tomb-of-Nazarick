@@ -6,7 +6,7 @@
 // Cookie/passphrase contoh tidak boleh bocor ke snapshot.
 import { spawn } from "node:child_process";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -58,12 +58,18 @@ try {
   };
   const snap = async () => (await (await fetch(base + "/api/invoke", { method: "POST", headers: { cookie: sess, "content-type": "application/json" }, body: JSON.stringify({ cmd: "get_manager_state", args: {} }) })).json()).result;
 
-  const wrong = await restore({ format: "maam", content: maam, passphrase: "salah-total" });
+  const shim = readFileSync("web/tauri-core-shim.ts", "utf8");
+  assert(shim.includes("Tempel isi cadangan terenkripsi (.maam) di sini") && shim.includes("Copy encrypted data")
+    && shim.includes("Pulihkan dari teks") && shim.includes("Pilih file"), "UI Pulihkan punya kotak tempel teks + pilih file");
+
+  // Jalur tempel teks: isi .maam hasil Copy encrypted data ditempel apa
+  // adanya (boleh ada spasi/baris ekstra di tepi) + passphrase.
+  const wrong = await restore({ format: "maam", content: "\n  " + maam + "\n", passphrase: "salah-total" });
   assert(wrong.status === 400 && !wrong.out.ok && /passphrase/i.test(wrong.out.error), "passphrase salah ditolak dengan pesan jelas");
   let s = await snap();
   assert(s.accounts.length === 10 && s.accounts.every(a => a.authState !== "authenticated"), "passphrase salah tidak mengubah state");
 
-  const ok = await restore({ format: "maam", content: maam, passphrase: "pass-uji-1234" });
+  const ok = await restore({ format: "maam", content: "\n  " + maam + "\n", passphrase: "pass-uji-1234" });
   assert(ok.out.ok && ok.out.result.masuk === 2 && ok.out.result.dilewati === 0 && ok.out.result.perluLogin === 1,
     `pulihkan .maam: 2 masuk, 0 dilewati, 1 perlu login (dapat ${JSON.stringify(ok.out.result)})`);
   s = await snap();

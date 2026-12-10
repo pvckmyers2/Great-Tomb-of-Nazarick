@@ -97,26 +97,65 @@ try {
       row.append(cancel, ok); card.append(title, hint, input, row); wrap.append(card);
       document.body.append(wrap); input.focus();
     });
-    btnRestore.onclick = () => file.click();
+    const restoreFromText = async (text: string, filename = "", givenPassphrase?: string) => {
+      let data: unknown;
+      try { data = JSON.parse(text.trim()); } catch { throw new Error("Isi cadangan tidak bisa dibaca."); }
+      let body: unknown = data;
+      if (filename.toLowerCase().endsWith(".maam") || (data as { magic?: string })?.magic === "MAAM_SYNC") {
+        const passphrase = givenPassphrase ?? await askPassphrase();
+        if (passphrase === null) { show("Pulihkan dibatalkan."); return; }
+        body = { format: "maam", content: text.trim(), passphrase };
+      }
+      const res = await fetch("/api/restore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const out = await res.json();
+      if (!out.ok) throw new Error(out.error || "Pulihkan gagal.");
+      const r = out.result;
+      show(`Pulihkan selesai: ${r.masuk} akun masuk, ${r.dilewati} dilewati, ${r.perluLogin} masih perlu login.`);
+    };
+    // Panel Pulihkan: pilih file ATAU tempel teks isi .maam dari tombol
+    // "Copy encrypted data" di Android (Save .maam file tidak selalu bisa
+    // menyimpan ke HP) + passphrase. Teks tempelan dan passphrase hanya
+    // dikirim ke server untuk dekripsi, tidak disimpan di browser.
+    const openRestorePanel = () => {
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;font-family:Georgia,serif";
+      const card = document.createElement("div");
+      card.style.cssText = "background:#17142a;color:#F5F1E6;border:1px solid #C9A227;border-radius:12px;padding:18px;width:min(92vw,420px);max-height:92vh;overflow:auto";
+      const title = document.createElement("div");
+      title.textContent = "Pulihkan cadangan";
+      title.style.cssText = "color:#D4AF37;font-size:16px;margin-bottom:8px";
+      const hint = document.createElement("div");
+      hint.textContent = "Tempel teks cadangan terenkripsi dari tombol Copy encrypted data di Android, lalu masukkan passphrase yang sama seperti saat Export backup. Atau pilih file cadangan (.maam / JSON Nazarick).";
+      hint.style.cssText = "font-size:13px;margin-bottom:10px";
+      const area = document.createElement("textarea");
+      area.placeholder = "Tempel isi cadangan terenkripsi (.maam) di sini";
+      area.rows = 5; area.autocomplete = "off"; area.spellcheck = false;
+      area.style.cssText = "width:100%;box-sizing:border-box;padding:11px;border-radius:8px;background:#0B0B0E;color:#F5F1E6;border:1px solid #C9A227;font-size:12px";
+      const pass = document.createElement("input");
+      pass.type = "password"; pass.autocomplete = "off"; pass.placeholder = "Passphrase cadangan .maam";
+      pass.style.cssText = "width:100%;box-sizing:border-box;padding:11px;margin-top:8px;border-radius:8px;background:#0B0B0E;color:#F5F1E6;border:1px solid #C9A227";
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;margin-top:12px;justify-content:flex-end;flex-wrap:wrap";
+      const cancel = mk("Batal"); const pick = mk("Pilih file"); const ok = mk("Pulihkan dari teks");
+      const close = () => { area.value = ""; pass.value = ""; wrap.remove(); };
+      cancel.onclick = close;
+      pick.onclick = () => { close(); file.click(); };
+      ok.onclick = async () => {
+        const text = area.value.trim(); const passphrase = pass.value;
+        if (!text) { show("Tempel dulu isi cadangan terenkripsinya."); return; }
+        close();
+        try { await restoreFromText(text, "", passphrase); }
+        catch (e) { show("Pulihkan gagal: " + String((e as Error)?.message || e)); }
+      };
+      row.append(cancel, pick, ok); card.append(title, hint, area, pass, row); wrap.append(card);
+      document.body.append(wrap); area.focus();
+    };
+    btnRestore.onclick = openRestorePanel;
     file.onchange = async () => {
       const f = file.files?.[0]; file.value = "";
       if (!f) return;
-      try {
-        const text = await f.text();
-        let data: unknown;
-        try { data = JSON.parse(text); } catch { throw new Error("File cadangan tidak bisa dibaca."); }
-        let body: unknown = data;
-        if (f.name.toLowerCase().endsWith(".maam") || (data as { magic?: string })?.magic === "MAAM_SYNC") {
-          const passphrase = await askPassphrase();
-          if (passphrase === null) { show("Pulihkan dibatalkan."); return; }
-          body = { format: "maam", content: text, passphrase };
-        }
-        const res = await fetch("/api/restore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-        const out = await res.json();
-        if (!out.ok) throw new Error(out.error || "Pulihkan gagal.");
-        const r = out.result;
-        show(`Pulihkan selesai: ${r.masuk} akun masuk, ${r.dilewati} dilewati, ${r.perluLogin} masih perlu login.`);
-      } catch (e) { show("Pulihkan gagal: " + String((e as Error)?.message || e)); }
+      try { await restoreFromText(await f.text(), f.name); }
+      catch (e) { show("Pulihkan gagal: " + String((e as Error)?.message || e)); }
     };
     box.append(btnBackup, btnRestore, file);
     document.body.append(box, note);
