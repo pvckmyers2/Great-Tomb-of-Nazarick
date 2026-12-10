@@ -27,7 +27,7 @@ assert(sm.includes("if let Err(err) = self\n      .prepare_group_member_thread")
 assert(sm.includes("Utas tetap terkunci per akun"), "penguncian utas per akun tidak ada");
 
 // Muse adapter mengenali URL utas agar binding bisa tersimpan/terverifikasi.
-assert(sa.includes('thread_url_patterns: svec(&["/c/", "/chat/", "chat_id=", "chatId="])'),
+assert(sa.includes('thread_url_patterns: svec(&["/thread/", "/c/", "/chat/", "chat_id=", "chatId="])'),
   "pola URL utas Muse tidak ada");
 
 // Protocol Muse: ID utas diekstrak dan dikirim sebagai chat_id;
@@ -57,5 +57,16 @@ assert(sm.includes("pending_open_urls.insert(key.clone(), url)"), "Lihat tidak m
 assert(pm.includes("Protocol direct Muse selesai tanpa balasan"), "alasan protocol kosong tidak terlihat");
 assert(mainTs.includes('escapeHtml("Gagal")'), "pill error masih generik Terblokir");
 assert(mainTs.includes("Giliran gagal tanpa alasan tercatat"), "kotak alasan error tidak selalu tampil");
+
+// Uji 10:51/10:57 gagal Page not found (log 11:02): alamat terverifikasi
+// https://muse.ai/thread/<id>, app sebelumnya meminta /c/<id>.
+assert(sm.includes("https://muse.ai/thread/00b76c1a-e7a3-4240-9dd1-14743e3b5c69"),
+  "alamat resmi Titus harus /thread/<id>");
+assert(!sm.includes("https://muse.ai/c/00b76c1a"), "alamat /c/ Titus yang salah masih ada");
+assert(pm.includes('pair[0] == "thread"'), "ekstraksi ID /thread/ tidak ada");
+assert(sm.includes('path.starts_with("/thread/")'), "is_direct_thread_url /thread/ tidak ada");
+assert(sm.includes("alamat diminta:"), "pencatatan alamat yang diminta tidak ada");
+assert(sm.includes("Alamat utas yang diminta:"), "alamat diminta tidak tampil saat gagal");
+assert(sm.includes("Alamat yang diminta: {requested_url}"), "gagal buka sesi tidak menampilkan alamat");
 
 console.log("test-tujuan-pesan: OK");

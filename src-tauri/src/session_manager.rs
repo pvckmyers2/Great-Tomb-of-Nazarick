@@ -12838,7 +12838,8 @@ impl SessionManager {
     }
     if provider_id.is_muse() {
       return (host == "muse.ai" || host.ends_with(".muse.ai"))
-        && ((path.starts_with("/c/") && path.len() > 3)
+        && ((path.starts_with("/thread/") && path.len() > 8)
+          || (path.starts_with("/c/") && path.len() > 3)
           || (path.starts_with("/chat/") && path.len() > 6)
           || (path.starts_with("/hatch/") && path.len() > 7));
     }
@@ -20764,6 +20765,12 @@ impl SessionManager {
             .map(|tb| tb.thread_url.clone())
         });
       if let Some(url) = target {
+        // Catat alamat yang benar-benar diminta app saat membuka akun,
+        // agar selisih dari alamat terverifikasi terlihat bila gagal lagi.
+        eprintln!(
+          "[tujuan-pesan] membuka akun {} alamat diminta: {}",
+          key.uuid, url
+        );
         locked.pending_open_urls.insert(key.clone(), url);
       }
     }
@@ -22993,11 +23000,18 @@ impl SessionManager {
       is_cold_start,
     };
 
+    eprintln!(
+      "[tujuan-pesan] membuka sesi akun {} alamat diminta: {}",
+      account.uuid, payload.entry_url
+    );
+    let requested_url = payload.entry_url.clone();
     if let Err(err) = crate::platform::mobile::open_account_session(app, payload).await {
       let mut locked = self.inner.lock().await;
       if self.current_seq.load(Ordering::SeqCst) == expected_seq {
         locked.active_slot = None;
-        locked.notice = Some(format!("打开独立会话页面失败: {err}"));
+        locked.notice = Some(format!(
+          "Gagal membuka sesi akun. Alamat yang diminta: {requested_url}. {err}"
+        ));
       }
       return Ok(Self::snapshot_from_locked(&locked));
     }
@@ -27336,6 +27350,8 @@ impl SessionManager {
   }
 
   // Utas tetap resmi yang tercatat di log-keputusan.md (01:46 WIB).
+  // Alamat terverifikasi di peramban PC (11:02 WIB):
+  // https://muse.ai/thread/<id> — bukan /c/<id> (Page not found).
   // Binding lama yang kosong/salah (chat utama) wajib dikoreksi ke sini,
   // karena di mobile tidak ada navigasi WebView: prompt protocol tanpa
   // chat_id jatuh ke chat utama akun itu.
@@ -27355,7 +27371,7 @@ impl SessionManager {
     });
     if is_titus_slot || alias.to_ascii_lowercase().contains("titus") {
       Some((
-        "https://muse.ai/c/00b76c1a-e7a3-4240-9dd1-14743e3b5c69",
+        "https://muse.ai/thread/00b76c1a-e7a3-4240-9dd1-14743e3b5c69",
         "Titus — Dewan Nazarick",
       ))
     } else {
@@ -29803,7 +29819,8 @@ impl SessionManager {
               GroupReplyStatus::Error,
               None,
               Some(Some(format!(
-                "Balasan protocol direct gagal di perangkat ini: {reason}"
+                "Balasan protocol direct gagal di perangkat ini: {reason} Alamat utas yang diminta: {}",
+                bound_thread_url.as_deref().unwrap_or("(tidak ada binding utas)")
               ))),
               true,
             )

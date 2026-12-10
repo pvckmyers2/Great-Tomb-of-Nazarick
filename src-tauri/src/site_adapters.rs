@@ -80,7 +80,7 @@ pub fn builtin_site_adapters() -> Vec<SiteAdapterConfig> {
       ]),
       new_chat_selectors: Vec::new(),
       new_chat_url: None,
-      thread_url_patterns: svec(&["/c/", "/chat/", "chat_id=", "chatId="]),
+      thread_url_patterns: svec(&["/thread/", "/c/", "/chat/", "chat_id=", "chatId="]),
       transient_status_words: svec(&[
         "正在预热",
         "预热中",

@@ -4536,8 +4536,9 @@ async fn stream_muse_reply(
 }
 
 
-/// ID utas Muse dari URL utas tetap tersimpan (…/c/<id>, …/chat/<id>,
-/// ?chat_id=<id>). None bila URL bukan utas (mis. chat utama).
+/// ID utas Muse dari URL utas tetap tersimpan (…/thread/<id> terverifikasi
+/// 11:02 WIB; …/c/<id> dan …/chat/<id> lama, ?chat_id=<id>).
+/// None bila URL bukan utas (mis. chat utama).
 pub fn extract_muse_chat_id(thread_url: &str) -> Option<String> {
   let parsed = url::Url::parse(thread_url.trim()).ok()?;
   for (k, v) in parsed.query_pairs() {
@@ -4550,7 +4551,7 @@ pub fn extract_muse_chat_id(thread_url: &str) -> Option<String> {
     .map(|it| it.filter(|s| !s.is_empty()).collect())
     .unwrap_or_default();
   for pair in segs.windows(2) {
-    if pair[0] == "c" || pair[0] == "chat" {
+    if pair[0] == "thread" || pair[0] == "c" || pair[0] == "chat" {
       let id = pair[1].trim();
       if !id.is_empty() {
         return Some(id.to_string());
@@ -5223,6 +5224,13 @@ mod tests {
   #[test]
   fn extract_muse_chat_id_from_bound_thread() {
     // Utas tetap Titus mendarat di utasnya, bukan chat utama.
+    assert_eq!(
+      extract_muse_chat_id(
+        "https://muse.ai/thread/00b76c1a-e7a3-4240-9dd1-14743e3b5c69"
+      )
+      .as_deref(),
+      Some("00b76c1a-e7a3-4240-9dd1-14743e3b5c69")
+    );
     assert_eq!(
       extract_muse_chat_id("https://muse.ai/c/abc-123").as_deref(),
       Some("abc-123")
