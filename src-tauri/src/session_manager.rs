@@ -21231,7 +21231,7 @@ impl SessionManager {
     }
   }
 
-  #[cfg(desktop)]
+  #[cfg(any(desktop, target_os = "android"))]
   fn sanitize_download_filename(raw: &str) -> String {
     let cleaned: String = raw
       .trim()
