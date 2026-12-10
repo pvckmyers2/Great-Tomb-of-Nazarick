@@ -37,3 +37,4 @@ src-tauri/icons/*.icns
 
 dist-web
 web/data
+web/protocol-bridge/target

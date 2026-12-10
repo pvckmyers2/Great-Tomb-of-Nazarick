@@ -11,6 +11,14 @@ browser HP tanpa app Android yang suka mati sendiri. App Android tidak berubah.
 - Server Node tanpa dependensi (`web/server.mjs`) memegang state grup dan
   cookie sesi anggota di sisi server. Cookie tidak pernah dikirim ke browser;
   browser hanya melihat status login.
+- Jembatan protocol (`web/protocol-bridge/`, sidecar Rust) meng-include
+  `src-tauri/src/protocol_muse.rs` apa adanya — sumber kebenaran tunggal
+  dengan app Android: subscribe `{delta_stream:true}` + tunggu ack, kirim
+  utas terikat via `/api/chats/stream` `chat_id`, penjemput riwayat +
+  diagnostik badan 200, saring event utas lain. Server mengantre rantai
+  satu per satu, tanpa plafon giliran Review/A2A, saringan duplikat aktif,
+  Albedo menutup Review dengan vonis + daftar revisi. Cookie hanya
+  diteruskan server ke sidecar lewat pipa stdin, tidak ke browser/log.
 - Gerbang kata sandi wajib: server menolak jalan tanpa
   `NAZARICK_WEB_PASSWORD`.
 
@@ -21,14 +29,16 @@ browser HP tanpa app Android yang suka mati sendiri. App Android tidak berubah.
   dihitung server (tanpa mention = semua), mode grup tersimpan.
 - Anggota yang belum login di server mendapat bubble gagal yang terlihat
   (`needs_auth`), bukan diam.
+- Rantai grup lewat mock daemon teruji (`scripts/test-web-app.mjs`):
+  mention pemeriksa → balasan menyebut Albedo → Albedo menutup vonis;
+  cookie tidak bocor ke snapshot. Sidecar Rust terkompilasi lokal.
 
 ## Yang BELUM jalan (jujur)
 
-- **Balasan anggota belum jalan di web.** Pengiriman Muse direct (Noise)
-  masih di Rust app Android (`src-tauri/src/protocol_muse.rs`). Modul itu
-  tidak terikat AppHandle, jadi bisa dipindah menjadi jembatan protocol di
-  server pada tahap berikut; sampai itu terbukti, anggota ber-cookie hanya
-  berstatus antre.
+- **Balasan asli belum terbukti.** Jembatan protocol sudah tersambung dan
+  teruji mock, tetapi belum pernah mengirim dengan cookie asli; itu hanya
+  bisa terbukti setelah Salim-sama menempel cookie akun anggota di host
+  online. Error daemon akan tampil apa adanya di bubble, bukan generik.
 - **Login anggota**: alur tahap ini adalah Salim-sama menempel cookie sesi
   Muse tiap akun lewat UI terkunci (`import_account_cookies`), tersimpan
   hanya di server (`web/data/cookies.json`, izin 0600). Alur ini belum
@@ -39,6 +49,7 @@ browser HP tanpa app Android yang suka mati sendiri. App Android tidak berubah.
 
 ```sh
 npm run web:build
+cargo build --release --manifest-path web/protocol-bridge/Cargo.toml
 NAZARICK_WEB_PASSWORD='kata-sandi-anda' npm run web:start
 # buka http://localhost:8787
 ```
