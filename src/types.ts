@@ -601,6 +601,23 @@ export interface ImportSyncBundleResponse {
   summary: SyncImportSummary;
 }
 
+export interface ExportNazarickBackupResponse {
+  filename: string;
+  savedPath: string | null;
+  accountCount: number;
+  cookieAccountCount: number;
+}
+
+export interface RestoreNazarickBackupResponse {
+  snapshot: ManagerSnapshot;
+  masuk: number;
+  dilewati: number;
+  perluLogin: number;
+  detailMasuk: string[];
+  detailDilewati: string[];
+  detailPerluLogin: string[];
+}
+
 export interface LanSyncShareInfo {
   mode?: "lan" | "relay";
   relayUrl?: string | null;

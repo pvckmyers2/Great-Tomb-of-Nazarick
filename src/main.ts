@@ -48,6 +48,8 @@ import type {
   ImWechatQrPollResult,
   ImWechatQrStartResult,
   ImportSyncBundleResponse,
+  ExportNazarickBackupResponse,
+  RestoreNazarickBackupResponse,
   InstallUpdateOutcome,
   CloudSyncConfigQrResult,
   CloudSyncProvider,
@@ -89,6 +91,8 @@ type AccountDraft = {
   confirmClear?: boolean;
   lightweightChat?: boolean;
 };
+
+declare const __NAZARICK_WEB__: boolean;
 
 const TIMEZONE_PRESETS: Array<{ label: string; value: string }> = [
   { label: "跟随系统", value: "" },
@@ -397,6 +401,12 @@ type ModalMode =
       fileImportFileName?: string;
       fileImportPassDraft: string;
       fileImportBusy?: boolean;
+      nazarickBackupBusy?: boolean;
+      nazarickBackupResult?: ExportNazarickBackupResponse | null;
+      nazarickRestoreBusy?: boolean;
+      nazarickRestoreFileName?: string;
+      nazarickRestoreJsonDraft?: string;
+      nazarickRestoreResult?: RestoreNazarickBackupResponse | null;
       importSummary?: SyncImportSummary | null;
       copyHint?: string;
       error?: string;
@@ -5546,7 +5556,9 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         modal.cloudConfigQrBusy ||
         modal.cloudConfigImportBusy ||
         modal.fileExportBusy ||
-        modal.fileImportBusy
+        modal.fileImportBusy ||
+        modal.nazarickBackupBusy ||
+        modal.nazarickRestoreBusy
     );
     const shareInfo = modal.lanShareInfo;
     const isRelayActive = shareInfo?.mode === "relay";
@@ -5887,6 +5899,28 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         `;
             })()
           : `
+          <div class="sync-section" ${__NAZARICK_WEB__ ? 'style="display:none"' : ""}>
+            <div class="sync-section-title">Cadangan &amp; Pulihkan (JSON Nazarick)</div>
+            <div class="modal-hint">Cadangan menyimpan semua akun beserta cookie login ke file <code>nazarick-cadangan.json</code> di folder Downloads. File ini berisi cookie login — simpan aman, jangan dibagikan. File yang sama bisa dipulihkan di web Nazarick, dan cadangan dari web bisa dipulihkan di sini.</div>
+            <div class="sync-ops-row">
+              <button id="nazarick-backup-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.nazarickBackupBusy ? "Membuat cadangan..." : "Cadangan"}</button>
+            </div>
+            ${
+              modal.nazarickBackupResult
+                ? `<div class="modal-hint">Cadangan tersimpan: ${modal.nazarickBackupResult.accountCount} akun (${modal.nazarickBackupResult.cookieAccountCount} berisi cookie)${modal.nazarickBackupResult.savedPath ? ` — <code>${escapeHtml(modal.nazarickBackupResult.savedPath)}</code>` : ""}. Ingat: file berisi cookie login, simpan aman.</div>`
+                : ""
+            }
+            <input id="nazarick-restore-picker" class="sync-file-input" type="file" accept=".json,application/json" ${busyAny ? "disabled" : ""} />
+            ${modal.nazarickRestoreFileName ? `<div class="modal-hint">File dipilih: ${escapeHtml(modal.nazarickRestoreFileName)}</div>` : ""}
+            <div class="sync-ops-row">
+              <button id="nazarick-restore-btn" class="btn primary" type="button" ${busyAny || !modal.nazarickRestoreJsonDraft ? "disabled" : ""}>${modal.nazarickRestoreBusy ? "Memulihkan..." : "Pulihkan"}</button>
+            </div>
+            ${
+              modal.nazarickRestoreResult
+                ? `<div class="sync-summary-box">Pulihkan selesai: ${modal.nazarickRestoreResult.masuk} akun masuk, ${modal.nazarickRestoreResult.dilewati} dilewati, ${modal.nazarickRestoreResult.perluLogin} perlu login ulang.</div>`
+                : ""
+            }
+          </div>
           <div class="sync-section">
             <div class="sync-section-title">${tHtml("导出加密备份（.maam）")}</div>
             <div class="modal-hint">${tHtml("AES-256-GCM 端到端加密包含所有账号、时区、群聊与 Cookie 登录态（代理配置按上方开关决定）。")}</div>
@@ -9637,6 +9671,14 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             })()}
             <span class="me-cell-arrow">›</span>
           </button>
+          <button id="nazarick-backup-open-btn" class="me-cell" type="button" ${__NAZARICK_WEB__ ? 'style="display:none"' : ""}>
+            <span class="me-cell-icon">${ICON_SYNC}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">Cadangan &amp; Pulihkan</span>
+              <span class="me-cell-sub">File JSON akun + cookie, bisa dipulihkan di web Nazarick</span>
+            </span>
+            <span class="me-cell-arrow">›</span>
+          </button>
           <button id="manage-external-agents-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_USER_PLUS}</span>
             <span class="me-cell-main">
@@ -12287,7 +12329,7 @@ function render(): void {
 }
 
 function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
-  const openSyncModal = async () => {
+  const openSyncModal = async (initialTab?: "lan" | "webdav" | "file") => {
     if (modal.kind !== "none") return;
     let savedRelay = "";
     try {
@@ -12302,7 +12344,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     );
     await setModal({
       kind: "sync",
-      tab: preferCloudTab ? "webdav" : "lan",
+      tab: initialTab ?? (preferCloudTab ? "webdav" : "lan"),
       includeProxy: savedIncludeProxy,
       selectedAccountKeys: state.accounts.map((a) => `${a.providerId}:${a.uuid}`),
       accountPickerExpanded: false,
@@ -14270,6 +14312,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#sync-btn")?.addEventListener("click", () => {
     void openSyncModal();
   });
+  document.querySelector("#nazarick-backup-open-btn")?.addEventListener("click", () => {
+    void openSyncModal("file");
+  });
 
   document.querySelector("#sync-account-picker-toggle")?.addEventListener("click", () => {
     if (modal.kind !== "sync") return;
@@ -15339,6 +15384,72 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     } finally {
       if (modal === cur) {
         cur.fileImportBusy = false;
+        render();
+      }
+    }
+  });
+
+  document.querySelector("#nazarick-backup-btn")?.addEventListener("click", async () => {
+    const cur = modal;
+    if (cur.kind !== "sync" || cur.nazarickBackupBusy) return;
+    cur.nazarickBackupBusy = true;
+    cur.error = undefined;
+    render();
+    try {
+      const res = await invoke<ExportNazarickBackupResponse>("export_nazarick_backup");
+      if (modal === cur) cur.nazarickBackupResult = res;
+    } catch (err) {
+      if (modal === cur) cur.error = String(err);
+    } finally {
+      if (modal === cur) {
+        cur.nazarickBackupBusy = false;
+        render();
+      }
+    }
+  });
+
+  document.querySelector<HTMLInputElement>("#nazarick-restore-picker")?.addEventListener("change", async (ev) => {
+    const cur = modal;
+    if (cur.kind !== "sync") return;
+    const file = (ev.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (modal !== cur) return;
+      cur.nazarickRestoreFileName = file.name;
+      cur.nazarickRestoreJsonDraft = text;
+      cur.nazarickRestoreResult = null;
+      cur.error = undefined;
+      render();
+    } catch (err) {
+      if (modal === cur) {
+        cur.error = `Gagal membaca file cadangan: ${String(err)}`;
+        render();
+      }
+    }
+  });
+
+  document.querySelector("#nazarick-restore-btn")?.addEventListener("click", async () => {
+    const cur = modal;
+    if (cur.kind !== "sync" || cur.nazarickRestoreBusy || !cur.nazarickRestoreJsonDraft) return;
+    cur.nazarickRestoreBusy = true;
+    cur.error = undefined;
+    render();
+    try {
+      const res = await invoke<RestoreNazarickBackupResponse>("restore_nazarick_backup", {
+        backupJson: cur.nazarickRestoreJsonDraft,
+      });
+      snapshot = res.snapshot;
+      syncViewModeFromSnapshot(snapshot);
+      if (modal === cur) {
+        cur.nazarickRestoreResult = res;
+        cur.nazarickRestoreJsonDraft = "";
+      }
+    } catch (err) {
+      if (modal === cur) cur.error = String(err);
+    } finally {
+      if (modal === cur) {
+        cur.nazarickRestoreBusy = false;
         render();
       }
     }

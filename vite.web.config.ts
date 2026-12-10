@@ -11,5 +11,6 @@ export default defineConfig({
       { find: "@tauri-apps/api/event", replacement: fileURLToPath(new URL("./web/tauri-event-shim.ts", import.meta.url)) },
     ],
   },
+  define: { __NAZARICK_WEB__: "true" },
   build: { outDir: "dist-web" },
 });

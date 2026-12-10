@@ -4,6 +4,7 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
   clearScreen: false,
+  define: { __NAZARICK_WEB__: "false" },
   server: {
     port: 1420,
     strictPort: true,

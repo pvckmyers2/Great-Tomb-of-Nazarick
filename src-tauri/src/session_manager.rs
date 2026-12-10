@@ -5494,6 +5494,30 @@ pub struct ImportSyncBundleResponse {
   pub summary: crate::sync_bundle::SyncImportSummary,
 }
 
+/// Cadangan JSON Nazarick (format nazarick-backup v1, sama dengan web).
+/// Isi file tidak pernah dikembalikan ke frontend/log: file berisi
+/// cookie login, langsung disimpan backend ke folder Downloads.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportNazarickBackupResponse {
+  pub filename: String,
+  pub saved_path: Option<String>,
+  pub account_count: usize,
+  pub cookie_account_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreNazarickBackupResponse {
+  pub snapshot: ManagerSnapshot,
+  pub masuk: usize,
+  pub dilewati: usize,
+  pub perlu_login: usize,
+  pub detail_masuk: Vec<String>,
+  pub detail_dilewati: Vec<String>,
+  pub detail_perlu_login: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportChatMarkdownResponse {
@@ -18490,6 +18514,242 @@ impl SessionManager {
   ) -> Result<ImportSyncBundleResponse, String> {
     let payload = crate::sync_bundle::decrypt_sync_bundle(&bundle_json, &passphrase)?;
     self.apply_sync_bundle(app, payload, include_proxy).await
+  }
+
+  /// Ekspor Cadangan JSON format nazarick-backup v1 (sama persis dengan
+  /// web): {app,version,exportedAt,accounts:[{name,email,proxyUrl,
+  /// hasMetaCookies,cookies:[objek cookie lengkap]}]}. Android tidak
+  /// menyimpan email akun, jadi email dikosongkan; web mencocokkan
+  /// anggota tetap dari nama. File langsung disimpan ke Downloads.
+  pub async fn export_nazarick_backup(
+    &self,
+    app: &AppHandle,
+  ) -> Result<ExportNazarickBackupResponse, String> {
+    let (payload, cookie_account_count) =
+      self.build_sync_bundle_payload(app, true, None).await?;
+    let now_secs = (now_ms() / 1000) as i64;
+    let accounts: Vec<serde_json::Value> = payload
+      .accounts
+      .iter()
+      .map(|acc| {
+        let key = format!("{}:{}", acc.provider_id.as_str(), acc.uuid);
+        let specs = payload.account_cookies.get(&key);
+        let cookies: serde_json::Value = specs
+          .map(|list| {
+            serde_json::from_str(&platform::format_exported_cookies_json(list, now_secs))
+              .unwrap_or_else(|_| serde_json::json!([]))
+          })
+          .unwrap_or_else(|| serde_json::json!([]));
+        let has = cookies.as_array().is_some_and(|a| !a.is_empty());
+        serde_json::json!({
+          "name": acc.alias,
+          "email": "",
+          "proxyUrl": acc.proxy_url.clone().unwrap_or_default(),
+          "hasMetaCookies": has,
+          "cookies": cookies,
+        })
+      })
+      .collect();
+    let account_count = accounts.len();
+    let backup = serde_json::json!({
+      "app": "nazarick-backup",
+      "version": 1,
+      "exportedAt": now_ms(),
+      "accounts": accounts,
+    });
+    let backup_json = serde_json::to_string_pretty(&backup)
+      .map_err(|e| format!("Gagal menyusun file cadangan: {e}"))?;
+    let filename = "nazarick-cadangan.json".to_string();
+
+    #[cfg(all(not(desktop), target_os = "android"))]
+    let saved_path = {
+      use base64::Engine as _;
+      let data_base64 = base64::engine::general_purpose::STANDARD.encode(backup_json.as_bytes());
+      Some(
+        crate::platform::mobile::save_file_to_downloads(
+          app,
+          &filename,
+          "application/json",
+          &data_base64,
+        )
+        .await?,
+      )
+    };
+    #[cfg(desktop)]
+    let saved_path = {
+      let base_dir = app
+        .path()
+        .download_dir()
+        .ok()
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from(".")));
+      let dest = base_dir.join(&filename);
+      std::fs::write(&dest, backup_json.as_bytes())
+        .map_err(|e| format!("Gagal menyimpan file cadangan: {e}"))?;
+      Some(dest.to_string_lossy().to_string())
+    };
+    #[cfg(all(not(desktop), not(target_os = "android")))]
+    let saved_path: Option<String> = {
+      let _ = (app, &backup_json);
+      return Err("Platform ini belum mendukung simpan file cadangan".to_string());
+    };
+
+    Ok(ExportNazarickBackupResponse {
+      filename,
+      saved_path,
+      account_count,
+      cookie_account_count,
+    })
+  }
+
+  /// Pulihkan file Cadangan JSON nazarick-backup v1 (dari Android atau
+  /// web). Akun nama sama yang sudah ber-cookie dilewati (tidak dobel,
+  /// tidak menimpa); yang masih sesi berakhir diisi cookie-nya; akun
+  /// baru dibuat; cookie kosong/kedaluwarsa dihitung perlu login.
+  /// Android tidak menyimpan email, jadi pencocokan memakai nama.
+  pub async fn restore_nazarick_backup(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    backup_json: String,
+  ) -> Result<RestoreNazarickBackupResponse, String> {
+    let data: serde_json::Value = serde_json::from_str(&backup_json)
+      .map_err(|_| "File bukan cadangan Nazarick (JSON tidak terbaca).".to_string())?;
+    if data.get("app").and_then(|v| v.as_str()) != Some("nazarick-backup")
+      || !data.get("accounts").is_some_and(|v| v.is_array())
+    {
+      return Err(
+        "File bukan cadangan Nazarick (app harus \"nazarick-backup\" dengan accounts)."
+          .to_string(),
+      );
+    }
+    let incoming = data
+      .get("accounts")
+      .and_then(|v| v.as_array())
+      .cloned()
+      .unwrap_or_default();
+
+    // Akun yang saat ini benar-benar punya cookie di brankas.
+    let (payload, _) = self.build_sync_bundle_payload(app, true, None).await?;
+    let cookied: HashSet<String> = payload
+      .account_cookies
+      .iter()
+      .filter(|(_, list)| !list.is_empty())
+      .map(|(k, _)| k.to_ascii_lowercase())
+      .collect();
+    let existing: Vec<(String, String, String)> = payload
+      .accounts
+      .iter()
+      .map(|a| {
+        (
+          a.alias.to_ascii_lowercase(),
+          a.provider_id.as_str().to_string(),
+          a.uuid.clone(),
+        )
+      })
+      .collect();
+
+    let mut masuk = 0usize;
+    let mut dilewati = 0usize;
+    let mut perlu_login = 0usize;
+    let mut detail_masuk: Vec<String> = Vec::new();
+    let mut detail_dilewati: Vec<String> = Vec::new();
+    let mut detail_perlu_login: Vec<String> = Vec::new();
+    let mut seen_names: HashSet<String> = HashSet::new();
+
+    for acc in &incoming {
+      let name = acc
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+      if name.is_empty() || !seen_names.insert(name.to_ascii_lowercase()) {
+        dilewati += 1;
+        continue;
+      }
+      let proxy_url = acc
+        .get("proxyUrl")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+      let cookies = acc.get("cookies").cloned().unwrap_or_else(|| serde_json::json!([]));
+      let cookies_json = if cookies.as_array().is_some_and(|a| !a.is_empty()) {
+        Some(cookies.to_string())
+      } else {
+        None
+      };
+      let target = existing
+        .iter()
+        .find(|(alias, _, _)| alias == &name.to_ascii_lowercase())
+        .cloned();
+
+      if let Some((_, provider_id, uuid)) = &target {
+        let key = format!("{}:{}", provider_id, uuid).to_ascii_lowercase();
+        if cookied.contains(&key) {
+          dilewati += 1;
+          detail_dilewati.push(name);
+          continue;
+        }
+      }
+      match (&target, &cookies_json) {
+        (Some((_, provider_id, uuid)), Some(raw)) => {
+          match self.import_account_cookies(app, provider_id, uuid, raw).await {
+            Ok(_) => {
+              masuk += 1;
+              detail_masuk.push(name);
+            }
+            Err(_) => {
+              perlu_login += 1;
+              detail_perlu_login.push(name);
+            }
+          }
+        }
+        (None, Some(raw)) => {
+          let proxy = if proxy_url.is_empty() { None } else { Some(proxy_url.as_str()) };
+          match self
+            .add_account(app, "muse", &name, proxy, None, Some(raw), None, None, None)
+            .await
+          {
+            Ok(_) => {
+              masuk += 1;
+              detail_masuk.push(name);
+            }
+            Err(_) => {
+              // Cookie ditolak (mis. kedaluwarsa): akun tetap dibuat
+              // tanpa cookie agar terlihat perlu login ulang.
+              let _ = self
+                .add_account(app, "muse", &name, proxy, None, None, None, None, None)
+                .await;
+              perlu_login += 1;
+              detail_perlu_login.push(name);
+            }
+          }
+        }
+        (None, None) => {
+          let proxy = if proxy_url.is_empty() { None } else { Some(proxy_url.as_str()) };
+          let _ = self
+            .add_account(app, "muse", &name, proxy, None, None, None, None, None)
+            .await;
+          perlu_login += 1;
+          detail_perlu_login.push(name);
+        }
+        (Some(_), None) => {
+          perlu_login += 1;
+          detail_perlu_login.push(name);
+        }
+      }
+    }
+
+    Ok(RestoreNazarickBackupResponse {
+      snapshot: self.get_snapshot().await,
+      masuk,
+      dilewati,
+      perlu_login,
+      detail_masuk,
+      detail_dilewati,
+      detail_perlu_login,
+    })
   }
 
   pub async fn start_lan_sync_share(

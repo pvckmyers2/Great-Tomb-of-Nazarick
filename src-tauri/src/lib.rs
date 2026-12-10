@@ -1637,6 +1637,31 @@ async fn import_sync_bundle(
 }
 
 #[tauri::command]
+async fn export_nazarick_backup(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+) -> Result<session_manager::ExportNazarickBackupResponse, String> {
+  if webview.label() != "manager" {
+    return Err("Hanya halaman pengelolaan akun yang bisa membuat Cadangan".to_string());
+  }
+  mgr.export_nazarick_backup(&app).await
+}
+
+#[tauri::command]
+async fn restore_nazarick_backup(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  backup_json: String,
+) -> Result<session_manager::RestoreNazarickBackupResponse, String> {
+  if webview.label() != "manager" {
+    return Err("Hanya halaman pengelolaan akun yang bisa Pulihkan cadangan".to_string());
+  }
+  mgr.restore_nazarick_backup(&app, backup_json).await
+}
+
+#[tauri::command]
 async fn start_lan_sync_share(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -2679,6 +2704,8 @@ pub fn run() {
       open_external_url,
       export_sync_bundle,
       import_sync_bundle,
+      export_nazarick_backup,
+      restore_nazarick_backup,
       start_lan_sync_share,
       start_relay_sync_share,
       stop_lan_sync_share,
