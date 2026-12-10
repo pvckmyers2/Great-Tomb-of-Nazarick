@@ -1130,16 +1130,78 @@ impl MuseNoiseConn {
           stream_id: 1,
           status,
           body,
-          ..
+          end_body,
         }) => {
           self.diag_subscribe_status = Some(status);
-          if !(200..300).contains(&status) {
-            self.diag_chat_error = Some(format!(
-              "subscribe HTTP {status}: {}",
-              String::from_utf8_lossy(&body).chars().take(300).collect::<String>()
-            ));
+          if (200..300).contains(&status) {
+            self.push_sub_bytes(&body);
+            break;
           }
-          self.push_sub_bytes(&body);
+          // Isi respons penolakan bisa tiba sebagai BodyChunk sesudah
+          // header Response; kumpulkan sampai end_body agar alasan
+          // daemon tampil utuh (uji 11:55 WIB: isi respons kosong).
+          let mut err_body = body;
+          let mut ended = end_body;
+          while !ended {
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+              break;
+            }
+            match self.read_next_event(deadline - now).await {
+              Ok(MuseStreamEvent::BodyChunk {
+                stream_id: 1,
+                data,
+                end_body: chunk_end,
+              }) => {
+                err_body.extend_from_slice(&data);
+                ended = chunk_end;
+              }
+              Ok(MuseStreamEvent::Response {
+                stream_id: 1,
+                body: more,
+                end_body: chunk_end,
+                ..
+              }) => {
+                err_body.extend_from_slice(&more);
+                ended = chunk_end;
+              }
+              Ok(MuseStreamEvent::Reset { stream_id: 1, code, reason }) => {
+                err_body.extend_from_slice(
+                  format!(" [reset {code}: {reason}]").as_bytes(),
+                );
+                break;
+              }
+              Ok(MuseStreamEvent::BodyChunk { stream_id, data, end_body: e2 }) => {
+                if e2 {
+                  self.ended_stream_ids.insert(stream_id);
+                }
+                self.push_sub_bytes(&data);
+              }
+              Ok(MuseStreamEvent::Response { stream_id, body: b2, end_body: e2, .. }) => {
+                if e2 {
+                  self.ended_stream_ids.insert(stream_id);
+                }
+                self.push_sub_bytes(&b2);
+              }
+              Ok(MuseStreamEvent::Reset { stream_id, .. }) => {
+                self.ended_stream_ids.insert(stream_id);
+              }
+              Err(_) => break,
+            }
+          }
+          let err_text = String::from_utf8_lossy(&err_body)
+            .trim()
+            .chars()
+            .take(500)
+            .collect::<String>();
+          self.diag_chat_error = Some(format!(
+            "subscribe HTTP {status}: {}",
+            if err_text.is_empty() {
+              "(isi respons daemon kosong)".to_string()
+            } else {
+              err_text
+            }
+          ));
           break;
         }
         Ok(MuseStreamEvent::Response {
@@ -3373,6 +3435,8 @@ struct MuseStreamState {
   root_completed_bubbles: u32,
   last_status_sig: Option<(Option<String>, String, u64)>,
   had_progress_event: bool,
+  bound_chat_id: Option<String>,
+  event_chat_ids: Vec<String>,
 }
 
 fn muse_event_message_id<'a>(ev: &'a Value, payload: &'a Value) -> Option<&'a str> {
@@ -3544,6 +3608,29 @@ async fn process_muse_event_line(
   }
   let ev_low = ev_name.to_ascii_lowercase();
   let payload = ev.get("payload").unwrap_or(&Value::Null);
+  // Bukti balasan dari utas tujuan: event yang membawa chat_id/
+  // thread_id/conversation_id berbeda dari utas terikat bukan balasan
+  // utas ini, abaikan; yang cocok/tanpa penanda diteruskan.
+  let ev_chat_id = ["chat_id", "thread_id", "conversation_id"]
+    .iter()
+    .find_map(|k| {
+      payload
+        .get(*k)
+        .or_else(|| ev.get(*k))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    });
+  if let Some(cid) = ev_chat_id {
+    if state.event_chat_ids.len() < 6 && !state.event_chat_ids.iter().any(|c| c == cid) {
+      state.event_chat_ids.push(cid.to_string());
+    }
+    if let Some(bound) = state.bound_chat_id.as_deref() {
+      if cid != bound {
+        return None;
+      }
+    }
+  }
   let is_subagent = is_muse_subagent_event(&ev, payload);
   let ev_agent_id_opt = payload
     .get("agent_id")
@@ -4201,6 +4288,7 @@ async fn stream_muse_reply(
   mut ignored_approval_ids: HashSet<String>,
   chat_stream_id: Option<u64>,
   auto_approve: Option<&MuseInlineAutoApprove<'_>>,
+  bound_chat_id: Option<String>,
 ) -> ProtocolOutcome<ProtocolReply> {
   let started_at = tokio::time::Instant::now();
   let hard_deadline = started_at + Duration::from_secs(360);
@@ -4229,6 +4317,8 @@ async fn stream_muse_reply(
     root_completed_bubbles: 0,
     last_status_sig: None,
     had_progress_event: false,
+    bound_chat_id,
+    event_chat_ids: Vec::new(),
   };
 
   while tokio::time::Instant::now() < idle_deadline && tokio::time::Instant::now() < hard_deadline {
@@ -4600,7 +4690,12 @@ async fn stream_muse_reply(
     );
     ProtocolOutcome::FallbackWebView(format!(
       "Protocol direct Muse selesai tanpa balasan (stream berakhir kosong); prompt tidak terkonfirmasi mendarat di utas tujuan. Diagnostik: {} saw_message_done={} chat_stream_ended={} aktivitas_terakhir={} elapsed={}s",
-      conn.diag_summary(),
+      format!(
+        "{} utas_terikat={} chat_id_event=[{}]",
+        conn.diag_summary(),
+        state.bound_chat_id.as_deref().unwrap_or("-"),
+        state.event_chat_ids.join(", ")
+      ),
       state.saw_message_done,
       state.chat_stream_ended,
       state.last_activity_code,
@@ -4692,15 +4787,13 @@ pub async fn send_and_stream_reply_with_auto_approve(
     ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
   };
 
-  // Subscribe wajib memakai kunci utas yang sama dan ack-nya ditunggu
-  // sebelum prompt dikirim: tanpa itu event balasan utas tetap bisa
-  // tidak pernah tiba (uji 11:26 WIB: stream berakhir kosong).
-  let mut sub_body = serde_json::json!({ "delta_stream": true });
-  if let Some(chat_id) = &bound_chat_id {
-    sub_body["chat_id"] = serde_json::json!(chat_id);
-    sub_body["thread_id"] = serde_json::json!(chat_id);
-  }
-  let sub_body = sub_body.to_string();
+  // Subscribe: daemon menolak kunci utas di sini (uji 11:55 WIB:
+  // subscribe_status=400 saat chat_id/thread_id ikut dikirim), jadi
+  // pakai susunan yang diterima daemon, sama seperti jalur approval:
+  // hanya delta_stream. Kunci utas tetap mengunci tujuan prompt lewat
+  // chat_id di /chat/stream, dan event balasan disaring per utas di
+  // stream_muse_reply. Ack subscribe tetap ditunggu sebelum prompt.
+  let sub_body = serde_json::json!({ "delta_stream": true }).to_string();
   if let Err(e) = conn
     .send_request_with_id(1, SERVICE_DAEMON, "POST", "/chat/subscribe", sub_body.as_bytes())
     .await
@@ -4736,8 +4829,9 @@ pub async fn send_and_stream_reply_with_auto_approve(
     "capabilities": ["delta_stream"]
   });
   if let Some(chat_id) = &bound_chat_id {
+    // Hanya chat_id: thread_id adalah bidang asing bagi daemon
+    // (penolakan 400 yang sama seperti subscribe 11:55 WIB).
     chat_body["chat_id"] = serde_json::json!(chat_id);
-    chat_body["thread_id"] = serde_json::json!(chat_id);
   }
   let chat_body = chat_body.to_string();
   let stream_sid = conn.alloc_stream_id();
@@ -4757,6 +4851,7 @@ pub async fn send_and_stream_reply_with_auto_approve(
     HashSet::new(),
     Some(stream_sid),
     auto_approve,
+    bound_chat_id.clone(),
   )
   .await;
   match outcome {
@@ -4844,6 +4939,7 @@ pub async fn resolve_approval_and_resume(
     String::new(),
     progress_tx,
     ignored_ids,
+    None,
     None,
     None,
   )
@@ -5205,6 +5301,8 @@ mod tests {
       root_completed_bubbles: 0,
       last_status_sig: None,
       had_progress_event: false,
+      bound_chat_id: None,
+      event_chat_ids: Vec::new(),
     };
 
     assert!(append_muse_bubble_text(&mut state, Some("m1"), "做好了发给你。", &None));
@@ -5290,6 +5388,8 @@ mod tests {
       root_completed_bubbles: 1,
       last_status_sig: Some((Some("root".to_string()), "waiting_for_subagents".to_string(), 1)),
       had_progress_event: false,
+      bound_chat_id: None,
+      event_chat_ids: Vec::new(),
     };
 
     // Simulate new root bubble start clearing stale subagent wait state

@@ -69,12 +69,16 @@ assert(sm.includes("alamat diminta:"), "pencatatan alamat yang diminta tidak ada
 assert(sm.includes("Alamat utas yang diminta:"), "alamat diminta tidak tampil saat gagal");
 assert(sm.includes("Alamat yang diminta: {requested_url}"), "gagal buka sesi tidak menampilkan alamat");
 
-// Uji 11:26 WIB gagal di jalan bersih: protocol direct bukan mengetik di
-// WebView, melainkan POST /chat/stream; subscribe harus memakai kunci
-// utas yang sama, ack ditunggu, dan status/error daemon tidak dibuang.
-assert(pm.includes('sub_body["chat_id"]') && pm.includes('sub_body["thread_id"]'),
-  "subscribe tidak memakai kunci utas");
-assert(pm.includes('chat_body["thread_id"]'), "thread_id tidak dikirim ke /chat/stream");
+// Uji 11:26 WIB gagal di jalan bersih; uji 11:55 WIB membuktikan daemon
+// menolak kunci utas di subscribe (400). Subscribe memakai susunan yang
+// diterima, kunci utas di chat_id /chat/stream, ack ditunggu, event
+// disaring per utas, status/error daemon tidak dibuang.
+assert(!pm.includes('sub_body["chat_id"]') && !pm.includes('sub_body["thread_id"]'),
+  "subscribe masih mengirim kunci utas yang ditolak daemon 400");
+assert(!pm.includes('chat_body["thread_id"]'), "thread_id asing masih dikirim ke /chat/stream");
+assert(pm.includes("isi respons daemon kosong"), "isi respons penolakan subscribe tidak ditampilkan");
+assert(pm.includes("utas_terikat=") && pm.includes("chat_id_event=["), "bukti utas balasan tidak tampil di diagnostik");
+assert(pm.includes("if cid != bound"), "event utas lain tidak disaring");
 assert(pm.includes("conn.await_subscribe_ack(Duration::from_secs(2)).await;\n  if let Some(status) = conn.diag_subscribe_status"),
   "ack subscribe tidak ditunggu sebelum prompt dikirim");
 assert(pm.includes("diag_chat_status = Some(status)"), "status chat/stream dibuang");
