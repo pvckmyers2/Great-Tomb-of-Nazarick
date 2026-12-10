@@ -1,7 +1,7 @@
 # Web app Nazarick di Vercel (Container runtime): frontend web + server
 # Node + sidecar Rust protocol-bridge. State persisten di Supabase
 # (lihat web/README.md); filesystem instance tidak diandalkan.
-FROM rust:1.85-alpine AS bridge
+FROM rust:1.89-alpine AS bridge
 RUN apk add --no-cache musl-dev perl make
 WORKDIR /build
 COPY web/protocol-bridge ./web/protocol-bridge

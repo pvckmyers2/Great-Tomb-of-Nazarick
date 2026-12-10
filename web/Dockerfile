@@ -1,6 +1,6 @@
 # Web app Nazarick — paket deploy siap (belum online; lihat web/README.md).
 # Tahap 1: bangun jembatan protocol Rust (sidecar Muse direct).
-FROM rust:1.85-alpine AS bridge
+FROM rust:1.89-alpine AS bridge
 RUN apk add --no-cache musl-dev perl make
 WORKDIR /build
 COPY web/protocol-bridge ./web/protocol-bridge
