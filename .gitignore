@@ -34,3 +34,6 @@ browser-extension/icons/*.png
 src-tauri/icons/**/*.png
 src-tauri/icons/*.ico
 src-tauri/icons/*.icns
+
+dist-web
+web/data

@@ -8,7 +8,9 @@
     "build": "node scripts/generate-nazarick-assets.mjs && tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "assets": "node scripts/generate-nazarick-assets.mjs"
+    "assets": "node scripts/generate-nazarick-assets.mjs",
+    "web:build": "node scripts/generate-nazarick-assets.mjs && tsc && vite build --config vite.web.config.ts",
+    "web:start": "node web/server.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.5",
