@@ -144,11 +144,16 @@ for (const needle of ['data-mobile-tab="progress"', ">PROGRES</span>", "PROGRES 
   "sub-tugas selesai", "Update terakhir:",
   "Koordinator:", "Salim-sama cukup mengecek", 'id="naz-progress-refresh-btn"',
   "Refresh progres", "naz-progress-refresh-btn\")?.addEventListener",
-  "renderMobileNazProgressTab(snapshot)", "nazProgressPercent(done, p.subtasks.length)", "Tutup kartu", "data-naz-progress-close", "nazCloseProgressCard", "nazarick_progress_closed"]) {
+  "renderMobileNazProgressTab(snapshot)", "nazProgressPercent(done, p.subtasks.length)", "Tutup kartu", "data-naz-progress-close", "data-naz-progress-close-name", "nazCloseProgressCard", "nazarick_progress_closed",
+  // Tutup kartu wajib konfirmasi: dialog menyebut nama kartu, ada Batal
+  // dan Tutup kartu; handler tap pertama tidak langsung menutup.
+  "nazConfirmCloseProgressCard", "Tutup kartu ini?", "akan ditutup dan diarsipkan dari daftar aktif PROGRES",
+  'cancelBtn.textContent = "Batal"', 'confirmBtn.textContent = "Tutup kartu"']) {
   assert(src.includes(needle), `tidak ditemukan di main.ts: ${needle}`);
 }
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
-for (const needle of [".naz-progress-item", ".naz-progress-bar", ".st-progress-selesai"]) {
+for (const needle of [".naz-progress-item", ".naz-progress-bar", ".st-progress-selesai", ".naz-confirm-overlay", ".naz-confirm-cancel", ".naz-confirm-ok"]) {
   assert(css.includes(needle), `tidak ditemukan di styles.css: ${needle}`);
 }
+assert(!src.includes("nazCloseProgressCard(id);\n      rerenderPreservingScroll"), "tap Tutup kartu tidak boleh langsung menutup tanpa konfirmasi");
 console.log("test-progres: semua lolos");

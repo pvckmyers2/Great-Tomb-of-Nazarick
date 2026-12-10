@@ -9267,6 +9267,46 @@ function nazCloseProgressCard(id: string): void {
   try { const ids = nazProgressClosedIds();
     if (!ids.includes(id)) localStorage.setItem("nazarick_progress_closed", JSON.stringify([...ids, id])); } catch {}
 }
+// Tutup kartu wajib konfirmasi dulu: sekali tap tidak boleh langsung
+// menghilangkan kartu. Dialog menyebut nama kartu; hanya tombol
+// "Tutup kartu" di dialog yang benar-benar menutup, "Batal" membatalkan.
+function nazConfirmCloseProgressCard(id: string, name: string, onConfirm: () => void): void {
+  document.querySelector(".naz-confirm-overlay")?.remove();
+  const overlay = document.createElement("div");
+  overlay.className = "naz-confirm-overlay";
+  overlay.setAttribute("role", "alertdialog");
+  overlay.setAttribute("aria-modal", "true");
+  const box = document.createElement("div");
+  box.className = "naz-confirm-box";
+  const title = document.createElement("div");
+  title.className = "naz-confirm-title";
+  title.textContent = "Tutup kartu ini?";
+  const body = document.createElement("div");
+  body.className = "naz-confirm-body";
+  body.textContent = `Kartu "${name}" akan ditutup dan diarsipkan dari daftar aktif PROGRES.`;
+  const actions = document.createElement("div");
+  actions.className = "naz-confirm-actions";
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "naz-confirm-cancel";
+  cancelBtn.textContent = "Batal";
+  const confirmBtn = document.createElement("button");
+  confirmBtn.type = "button";
+  confirmBtn.className = "naz-confirm-ok";
+  confirmBtn.textContent = "Tutup kartu";
+  cancelBtn.addEventListener("click", () => overlay.remove());
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.remove(); });
+  confirmBtn.addEventListener("click", () => {
+    overlay.remove();
+    nazCloseProgressCard(id);
+    onConfirm();
+  });
+  actions.append(cancelBtn, confirmBtn);
+  box.append(title, body, actions);
+  overlay.append(box);
+  document.body.append(overlay);
+  cancelBtn.focus();
+}
 function nazProgressProjects(tasks: NazTaskEntry[], closedIds: string[] = []): NazProgressProject[] {
   // Jembatan log-keputusan.md ke PROGRES (penugasan Albedo 01:56 WIB):
   // status resmi yang ditetapkan Albedo di log menjadi lantai kartu.
@@ -9428,7 +9468,7 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
         return `<div class="naz-list-item naz-progress-item"><div class="naz-archive-main">
           <div class="naz-archive-meta">Koordinator: ${escapeHtml(p.coordinator)} • Update terakhir: ${escapeHtml(nazFormatArchiveDate(p.updatedAtMs))}</div>
           <div class="naz-progress-name">${escapeHtml(p.name)}</div>
-          <button class="naz-progress-close-btn" data-naz-progress-close="${escapeHtml(p.id)}" type="button">Tutup kartu</button>
+          <button class="naz-progress-close-btn" data-naz-progress-close="${escapeHtml(p.id)}" data-naz-progress-close-name="${escapeHtml(p.name)}" type="button">Tutup kartu</button>
           <div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge">${done} dari ${p.subtasks.length} sub-tugas selesai (${pct}%)</span></div>
           <div class="naz-progress-bar" role="img" aria-label="${done} dari ${p.subtasks.length} sub-tugas selesai (${pct}%)"><span style="width:${pct}%"></span></div>
           <div class="naz-progress-subs">${p.subtasks.map((x) => `<div class="naz-progress-sub">
@@ -12399,9 +12439,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     btn.addEventListener("click", () => {
       const id = btn.dataset.nazProgressClose;
       if (!id) return;
-      nazCloseProgressCard(id);
-      rerenderPreservingScroll();
-      showInlineNotice("Kartu ditutup dan diarsipkan dari daftar aktif");
+      nazConfirmCloseProgressCard(id, btn.dataset.nazProgressCloseName || "kartu PROGRES", () => {
+        rerenderPreservingScroll();
+        showInlineNotice("Kartu ditutup dan diarsipkan dari daftar aktif");
+      });
     });
   });
   document.querySelector("#naz-task-filter-toggle")?.addEventListener("click", () => {

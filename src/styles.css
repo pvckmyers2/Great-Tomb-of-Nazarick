@@ -11805,6 +11805,14 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-task-status.st-progress-selesai{color:#7fe3a8;border-color:rgba(90,200,140,.65)}
 
 .naz-progress-close-btn{display:inline-flex;align-items:center;min-height:30px;padding:4px 12px;margin:0 0 8px;border-radius:999px;border:1px solid rgba(201,162,39,.55);background:rgba(42,26,58,.65);color:#F2D98C;font-size:12px;font-weight:700;cursor:pointer}
+.naz-confirm-overlay{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(5,4,10,.72)}
+.naz-confirm-box{width:min(92vw,380px);border-radius:16px;border:1px solid rgba(201,162,39,.65);background:#17142a;color:#F5F1E6;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.55)}
+.naz-confirm-title{font-size:16px;font-weight:800;color:#F2D98C;margin-bottom:8px}
+.naz-confirm-body{font-size:13.5px;line-height:1.5;color:#F5F1E6}
+.naz-confirm-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.naz-confirm-cancel,.naz-confirm-ok{min-height:38px;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer}
+.naz-confirm-cancel{border:1px solid rgba(245,241,230,.4);background:transparent;color:#F5F1E6}
+.naz-confirm-ok{border:1px solid rgba(201,162,39,.8);background:rgba(42,26,58,.9);color:#F2D98C}
 
 /* Diagnostik gagal terang terbaca di latar gelap Nazarick + toast error
    tidak terpotong (uji 12:31/12:34: teks gelap, toast generik) */
