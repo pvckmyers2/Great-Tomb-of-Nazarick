@@ -1,8 +1,10 @@
-// Uji web app Nazarick: gerbang kata sandi, snapshot, antrean mention,
-// dan rantai protocol lewat mock daemon (jembatan palsu JSON-per-baris).
-// Cookie asli tidak dipakai; balasan asli hanya terbukti di host online.
+// Uji web app Nazarick mode Vercel: gerbang kata sandi, snapshot, rantai
+// protocol mock, state persisten Supabase (mock PostgREST, cookie
+// terenkripsi), dan resume rantai setelah server dibunuh di tengah giliran
+// (simulasi scale-to-zero). Cookie asli tidak dipakai.
 import { spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +14,7 @@ writeFileSync(mock, `#!/usr/bin/env node
 import { createInterface } from "node:readline";
 for await (const line of createInterface({ input: process.stdin })) {
   const req = JSON.parse(line);
+  if (req.prompt?.includes("periksa bahan ini")) await new Promise(r => setTimeout(r, 3000));
   let text = "Balasan mock.";
   if (req.cmd === "fetch_reply") text = "Balasan jemputan mock.";
   else if (req.prompt?.includes("penutup Review")) text = "Vonis mock. Revisi: 1. perbaiki.";
@@ -22,13 +25,34 @@ for await (const line of createInterface({ input: process.stdin })) {
 `);
 chmodSync(mock, 0o755);
 
+let sbRow = null;
+const sb = createServer(async (req, res) => {
+  let body = ""; for await (const c of req) body += c;
+  if (req.headers.authorization !== "Bearer service-mock") { res.writeHead(401); return res.end("{}"); }
+  if (req.method === "GET") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify(sbRow ? [{ payload: sbRow }] : [])); }
+  if (req.method === "POST") { sbRow = JSON.parse(body).payload; res.writeHead(201); return res.end("[]"); }
+  res.writeHead(405); res.end();
+});
+await new Promise(r => sb.listen(18788, r));
+
 const port = 18787;
-const env = { ...process.env, PORT: String(port), NAZARICK_WEB_PASSWORD: "uji", NAZARICK_WEB_DATA: dir, NAZARICK_PROTOCOL_BRIDGE: mock };
-const srv = spawn("node", ["web/server.mjs"], { env, stdio: "ignore" });
+const env = {
+  ...process.env, PORT: String(port), NAZARICK_WEB_PASSWORD: "uji",
+  NAZARICK_WEB_DATA: dir, NAZARICK_PROTOCOL_BRIDGE: mock,
+  SUPABASE_URL: "http://localhost:18788", SUPABASE_SERVICE_ROLE_KEY: "service-mock",
+  NAZARICK_STATE_KEY: "kunci-uji-state",
+};
+let srv = spawn("node", ["web/server.mjs"], { env, stdio: "ignore" });
 const base = `http://localhost:${port}`;
-const assert = (c, m) => { if (!c) { srv.kill(); console.error("GAGAL:", m); process.exit(1); } };
+const assert = (c, m) => { if (!c) { srv.kill(); sb.close(); console.error("GAGAL:", m); process.exit(1); } };
+const waitUp = async () => {
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(base + "/api/health")).ok) return; } catch {} await new Promise(r => setTimeout(r, 100)); }
+  assert(false, "server tidak naik");
+};
 try {
-  for (let i = 0; i < 50; i++) { try { if ((await fetch(base + "/api/health")).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
+  await waitUp();
+  const health = await (await fetch(base + "/api/health")).json();
+  assert(health.storage === "supabase", "health melaporkan storage supabase");
   assert((await fetch(base + "/")).status === 401, "tanpa login harus 401");
   const login = await fetch(base + "/login", { method: "POST", body: new URLSearchParams({ password: "uji" }), redirect: "manual" });
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
@@ -44,15 +68,25 @@ try {
   await invoke("send_group_message", { groupId: "dewan-nazarick", content: "@Demiurge tes" });
   await waitFor((m) => m.at(-1).senderName === "Demiurge" && m.at(-1).status === "needs_auth",
     "mention satu anggota, gagal terlihat tanpa cookie");
-  // Cookie mock -> balasan lewat jembatan; cookie tidak bocor ke snapshot.
   await invoke("import_account_cookies", { uuid: "web-demiurge", rawCookies: "sesi=mock-rahasia" });
   await invoke("import_account_cookies", { uuid: "web-albedo", rawCookies: "sesi=mock-rahasia-2" });
+  assert(sbRow && !JSON.stringify(sbRow).includes("mock-rahasia"), "cookie di Supabase terenkripsi, bukan plaintext");
+  await invoke("set_client_state", { key: "nazarick_archive", value: "[{\"uji\":1}]" });
+  const cs = await (await fetch(base + "/api/client-state", { headers: { cookie } })).json();
+  assert(cs.nazarick_archive === "[{\"uji\":1}]", "client state ARSIP tersinkron ke server");
   await invoke("update_group_workflow", { workflowMode: "review" });
   await invoke("send_group_message", { groupId: "dewan-nazarick", content: "@Demiurge periksa bahan ini" });
+  await waitFor((m) => m.at(-1).senderName === "Demiurge" && m.at(-1).status === "streaming", "giliran Demiurge mulai");
+  await new Promise(r => setTimeout(r, 300));
+  srv.kill("SIGKILL");
+  await new Promise(r => setTimeout(r, 300));
+  srv = spawn("node", ["web/server.mjs"], { env, stdio: "ignore" });
+  await waitUp();
   const done = await waitFor((m) =>
-    m.some((x) => x.senderName === "Demiurge" && x.content.includes("Temuan mock")) &&
+    m.some((x) => x.senderName === "Demiurge" && x.status === "error" && x.content.includes("terputus")) &&
     m.at(-1).senderName === "Albedo" && m.at(-1).content.includes("Vonis mock"),
-    "rantai Review: pemeriksa -> mention -> Albedo menutup vonis");
+    "resume setelah restart: terputus terlihat + Albedo menutup vonis");
+  assert(done.filter((x) => x.senderName === "Demiurge" && x.content.includes("terputus")).length === 1, "tidak ada giliran dobel");
   assert(!JSON.stringify(done).includes("mock-rahasia"), "cookie anggota tidak bocor ke snapshot");
   console.log("test-web-app: semua lolos");
-} finally { srv.kill(); }
+} finally { srv.kill(); sb.close(); }

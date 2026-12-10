@@ -1,71 +1,56 @@
-# Web App Nazarick
+# Web App Nazarick — Deploy Vercel
 
-Versi web dari app Nazarick, supaya Salim-sama bisa membuka Meja Dewan dari
-browser HP tanpa app Android yang suka mati sendiri. App Android tidak berubah.
+Versi web Meja Dewan, dibuka dari browser HP. App Android tidak berubah.
+Host pilihan Salim-sama: **Vercel Hobby** (Container runtime, `Dockerfile.vercel`
+di root repo). State persisten di **Supabase** karena filesystem Vercel tidak
+persisten dan instance tidur saat sepi.
 
-## Arsitektur
+## Cara kerja singkat
 
-- Frontend yang sama (`src/main.ts`) dibangun dengan shim Tauri:
-  `invoke()` → `POST /api/invoke`, `listen()` → SSE `/api/events`
-  (`web/tauri-core-shim.ts`, `web/tauri-event-shim.ts`, `vite.web.config.ts`).
-- Server Node tanpa dependensi (`web/server.mjs`) memegang state grup dan
-  cookie sesi anggota di sisi server. Cookie tidak pernah dikirim ke browser;
-  browser hanya melihat status login.
-- Jembatan protocol (`web/protocol-bridge/`, sidecar Rust) meng-include
-  `src-tauri/src/protocol_muse.rs` apa adanya — sumber kebenaran tunggal
-  dengan app Android: subscribe `{delta_stream:true}` + tunggu ack, kirim
-  utas terikat via `/api/chats/stream` `chat_id`, penjemput riwayat +
-  diagnostik badan 200, saring event utas lain. Server mengantre rantai
-  satu per satu, tanpa plafon giliran Review/A2A, saringan duplikat aktif,
-  Albedo menutup Review dengan vonis + daftar revisi. Cookie hanya
-  diteruskan server ke sidecar lewat pipa stdin, tidak ke browser/log.
-- Gerbang kata sandi wajib: server menolak jalan tanpa
-  `NAZARICK_WEB_PASSWORD`.
+- Frontend yang sama dengan app Android, shim Tauri → HTTP/SSE.
+- Server Node + sidecar Rust protocol-bridge (mesin pengiriman yang sama
+  dengan Android) jalan di container Vercel, mendengarkan `PORT` dari env.
+- State grup, checkpoint antrean rantai, ARSIP/TUGAS/PROGRES, dan cookie
+  anggota (**terenkripsi** AES-256-GCM) disimpan di Supabase, satu baris
+  tabel `nazarick_web_state`. Cookie tidak pernah ke browser/log.
+- Rantai di-checkpoint per giliran: instance mati di tengah rantai →
+  request berikutnya (buka halaman/SSE menyambung ulang) me-resume antrean.
+  Giliran yang sedang terkirim saat instance mati ditandai terputus dan
+  tidak dikirim ulang otomatis agar tidak dobel.
+- Gerbang kata sandi wajib.
 
-## Yang sudah jalan (teruji lokal)
+## Langkah deploy untuk Salim-sama
 
-- Halaman login kata sandi, UI Nazarick tampil, snapshot 10 anggota + grup
-  Dewan Nazarick, kirim pesan grup tercatat di server, target `@nama`
-  dihitung server (tanpa mention = semua), mode grup tersimpan.
-- Anggota yang belum login di server mendapat bubble gagal yang terlihat
-  (`needs_auth`), bukan diam.
-- Rantai grup lewat mock daemon teruji (`scripts/test-web-app.mjs`):
-  mention pemeriksa → balasan menyebut Albedo → Albedo menutup vonis;
-  cookie tidak bocor ke snapshot. Sidecar Rust terkompilasi lokal.
+1. **Supabase** (proyek yang sudah ada): buka SQL Editor, jalankan isi
+   `web/supabase-schema.sql` sekali. Lalu di Project Settings → API catat
+   **Project URL** dan **service_role key** (rahasia, hanya untuk server).
+2. **Vercel**: Add New → Project → import repo `Great-Tomb-of-Nazarick`.
+   Framework Preset: Other. Vercel memakai `Dockerfile.vercel` di root.
+3. Isi **Environment Variables** di Vercel:
+   - `NAZARICK_WEB_PASSWORD` — kata sandi pilihan Salim-sama untuk masuk web.
+   - `SUPABASE_URL` — Project URL Supabase.
+   - `SUPABASE_SERVICE_ROLE_KEY` — service_role key Supabase.
+   - `NAZARICK_STATE_KEY` — kunci acak panjang bebas (untuk enkripsi cookie;
+     jangan diganti setelah cookie tersimpan, nanti tidak terbaca).
+4. Deploy. Buka alamat `*.vercel.app` dari HP, masuk dengan kata sandi,
+   lalu tempel cookie sesi Muse tiap akun anggota lewat menu akun.
+5. Uji: kirim `@Demiurge tes` di grup; balasan harus masuk ke grup.
 
-## Yang BELUM jalan (jujur)
+## Batas jujur Vercel Hobby
 
-- **Balasan asli belum terbukti.** Jembatan protocol sudah tersambung dan
-  teruji mock, tetapi belum pernah mengirim dengan cookie asli; itu hanya
-  bisa terbukti setelah Salim-sama menempel cookie akun anggota di host
-  online. Error daemon akan tampil apa adanya di bubble, bukan generik.
-- **Login anggota**: alur tahap ini adalah Salim-sama menempel cookie sesi
-  Muse tiap akun lewat UI terkunci (`import_account_cookies`), tersimpan
-  hanya di server (`web/data/cookies.json`, izin 0600). Alur ini belum
-  teruji dengan cookie asli. Browser headless per akun tidak dibuat karena
-  belum realistis teruji di sini.
+- Request maks 300 detik dan instance tidur setelah sepi: membuka halaman
+  setelah tidur bisa lambat bangun, dan rantai panjang berlanjut saat
+  halaman dibuka lagi (checkpoint), bukan diam-diam hilang.
+- Balasan asli baru terbukti setelah cookie asli ditempel di host online;
+  yang teruji lokal adalah rantai mock + resume setelah restart.
+- Tanpa env Supabase, server fallback ke filesystem instance dengan
+  peringatan terlihat — data bisa hilang. Jangan pakai mode itu online.
 
 ## Menjalankan lokal
 
 ```sh
 npm run web:build
 cargo build --release --manifest-path web/protocol-bridge/Cargo.toml
-NAZARICK_WEB_PASSWORD='kata-sandi-anda' npm run web:start
+NAZARICK_WEB_PASSWORD=<kata-sandi> PORT=8787 node web/server.mjs
 # buka http://localhost:8787
 ```
-
-## Deploy (butuh keputusan Salim-sama)
-
-GitHub Pages hanya statis dan Supabase tidak cocok untuk server selalu hidup
-dengan state sesi seperti ini, jadi web app ini butuh host container/VPS
-(mis. Render, Railway, Fly.io, atau VPS sendiri). Paket siap ada di
-`web/Dockerfile`. Langkahnya:
-
-1. Buat akun di host pilihan Salim-sama (belum dibuatkan; jangan pakai
-   layanan berbayar tanpa persetujuan).
-2. Deploy dari repo ini dengan Dockerfile `web/Dockerfile`.
-3. Isi environment `NAZARICK_WEB_PASSWORD` dengan kata sandi pilihan
-   Salim-sama, dan pasang volume persisten di `/data`.
-4. Buka alamat webnya dari HP, login, lalu tempel cookie tiap akun anggota.
-
-Sampai langkah itu dilakukan, web app ini **belum online**.

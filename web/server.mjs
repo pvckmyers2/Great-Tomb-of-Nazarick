@@ -14,7 +14,7 @@
 // hanya diteruskan ke sidecar lewat pipa stdin — tidak ke browser/log.
 // Balasan asli tetap hanya terbukti dengan cookie asli di host online.
 import { createServer } from "node:http";
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,15 +56,78 @@ function seedState() {
     }],
   };
 }
-let state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : seedState();
+// --- Penyimpanan persisten ---
+// Vercel Hobby: filesystem tidak persisten dan instance scale-to-zero,
+// jadi state grup/ARSIP/TUGAS/PROGRES (clientState), checkpoint rantai,
+// dan cookie anggota (terenkripsi AES-256-GCM, kunci dari env) disimpan
+// di Supabase lewat PostgREST dengan service-role key HANYA di server.
+// Tanpa konfigurasi Supabase: fallback filesystem lokal untuk uji, dengan
+// peringatan terlihat di UI/health (data hilang saat instance mati).
+const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const STATE_KEY = process.env.NAZARICK_STATE_KEY || "";
+const useSupabase = Boolean(SUPABASE_URL && SUPABASE_KEY);
+if (useSupabase && !STATE_KEY) {
+  console.error("NAZARICK_STATE_KEY wajib diisi bila Supabase dipakai (enkripsi cookie anggota); server menolak jalan.");
+  process.exit(1);
+}
+const storageWarning = useSupabase ? null
+  : "Penyimpanan persisten belum dikonfigurasi (SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY/NAZARICK_STATE_KEY): data hanya di filesystem instance dan bisa hilang saat server tidur/restart.";
+if (storageWarning) console.warn(storageWarning);
+const encKey = () => createHash("sha256").update(STATE_KEY).digest();
+function encryptCookies(obj) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encKey(), iv);
+  const data = Buffer.concat([cipher.update(JSON.stringify(obj), "utf8"), cipher.final()]);
+  return { iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: data.toString("base64") };
+}
+function decryptCookies(enc) {
+  if (!enc) return {};
+  const decipher = createDecipheriv("aes-256-gcm", encKey(), Buffer.from(enc.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(enc.tag, "base64"));
+  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(enc.data, "base64")), decipher.final()]).toString("utf8"));
+}
+const sbHeaders = { apikey: SUPABASE_KEY, authorization: `Bearer ${SUPABASE_KEY}`, "content-type": "application/json" };
+async function loadStore() {
+  if (!useSupabase) {
+    return {
+      state: existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : seedState(),
+      cookies: existsSync(COOKIE_FILE) ? JSON.parse(readFileSync(COOKIE_FILE, "utf8")) : {},
+    };
+  }
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/nazarick_web_state?id=eq.main&select=payload`, { headers: sbHeaders });
+  if (!res.ok) throw new Error(`Supabase load gagal (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  const rows = await res.json();
+  if (!rows.length) return { state: seedState(), cookies: {} };
+  return { state: rows[0].payload.state, cookies: decryptCookies(rows[0].payload.cookiesEncrypted) };
+}
+let { state, cookies } = await loadStore();
 state.threadBindings ||= { "web-titus-annaeus-secundus": "https://muse.ai/thread/00b76c1a-e7a3-4240-9dd1-14743e3b5c69" };
-let cookies = existsSync(COOKIE_FILE) ? JSON.parse(readFileSync(COOKIE_FILE, "utf8")) : {};
-const save = () => {
-  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
-  writeFileSync(COOKIE_FILE, JSON.stringify(cookies), { mode: 0o600 });
-  try { chmodSync(COOKIE_FILE, 0o600); } catch {}
-};
-save();
+state.chainJobs ||= [];
+state.clientState ||= {};
+let persistChain = Promise.resolve();
+function save() {
+  // Checkpoint ditangkap saat save() dipanggil; penulisan diantre agar
+  // tidak ada dua upsert bersamaan yang saling menimpa urutan.
+  const payload = { state: structuredClone(state), cookiesEncrypted: useSupabase ? encryptCookies(cookies) : null };
+  const cookiesClone = { ...cookies };
+  persistChain = persistChain.then(async () => {
+    if (useSupabase) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/nazarick_web_state`, {
+        method: "POST",
+        headers: { ...sbHeaders, prefer: "resolution=merge-duplicates" },
+        body: JSON.stringify({ id: "main", payload, updated_at: new Date().toISOString() }),
+      });
+      if (!res.ok) console.error(`Supabase save gagal (${res.status}): ${(await res.text()).slice(0, 200)}`);
+    } else {
+      writeFileSync(STATE_FILE, JSON.stringify(payload.state, null, 2));
+      writeFileSync(COOKIE_FILE, JSON.stringify(cookiesClone), { mode: 0o600 });
+      try { chmodSync(COOKIE_FILE, 0o600); } catch {}
+    }
+  }).catch((e) => console.error("save gagal:", e?.message || e));
+  return persistChain;
+}
+await save();
 
 const sseClients = new Set();
 function snapshot(notice = null) {
@@ -80,7 +143,7 @@ function snapshot(notice = null) {
     })),
     selectedProviderId: "muse", activeAccount: null, switchingAccount: null,
     warmAccounts: [], lastCommitted: null, pendingCleanup: [], conflicts: [],
-    notice, modalActive: false,
+    notice: notice ?? storageWarning, modalActive: false,
     settings: { minimizeToTray: false, globalShortcut: "", autoApprove: false, isolateSameProxyKeepAlive: false, silentSyncIntervalMins: 0, enableProtocolTransport: true, uiZoomPercent: 100 },
     globalShortcutActive: false, globalShortcutError: null,
     groupChats: [{
@@ -181,85 +244,121 @@ function buildPrompt(alias, mode, closing) {
           : "Jawab pesan terakhir Salim-sama sesuai peranmu, singkat tetapi lengkap.";
   return `[Identitas anggota] Kamu adalah ${alias}, ${ROLES[alias] || "anggota Dewan Nazarick"}, bukan anggota lain. Jangan mengaku sebagai Albedo, Demiurge, atau anggota lain. Hanya jawab sebagai dirimu sendiri, ${alias}.\n\n[Meja Dewan Nazarick — riwayat terakhir]\n${history}\n\n${modeRule}`;
 }
+// Rantai di-checkpoint ke penyimpanan persisten per giliran (state.chainJobs)
+// agar tahan batas 300 detik/scale-to-zero Vercel: instance mati di tengah
+// rantai -> request berikutnya me-resume antrean yang tersisa. Giliran yang
+// sedang terkirim saat instance mati ditandai terputus dan TIDAK dikirim
+// ulang otomatis (prompt mungkin sudah mendarat; tidak ada dobel diam-diam).
 let chainRunning = false;
-const chainQueue = [];
 function enqueueChain(job) {
-  chainQueue.push(job);
-  if (!chainRunning) runChains();
+  state.chainJobs.push({
+    content: job.content, mode: job.mode,
+    queue: job.targets.map((t) => ({ uuid: t.uuid, closing: false })),
+    current: null, seenReplies: [], seenPrompts: [], albedoClosed: false,
+  });
+  const saved = save();
+  kickChain();
+  return saved;
 }
-async function runChains() {
+function kickChain() {
+  if (chainRunning || !state.chainJobs.length) return;
   chainRunning = true;
-  while (chainQueue.length) {
-    const { content, targets, mode } = chainQueue.shift();
-    const queue = targets.map((t) => ({ uuid: t.uuid, closing: false }));
-    const seenReplies = new Set(); // dedup jawaban identik per anggota
-    const seenPrompts = new Set(); // dedup prompt relay identik per anggota
-    let albedoClosed = false;
-    while (queue.length) {
-      const turn = queue.shift();
-      const alias = aliasOf(turn.uuid);
-      if (!alias) continue;
-      if (mode === "review" && alias === "Albedo" && !turn.closing && queue.length) {
-        queue.push({ uuid: turn.uuid, closing: true }); // Albedo terakhir
-        continue;
+  (async () => {
+    try {
+      while (state.chainJobs.length) {
+        const job = state.chainJobs[0];
+        await runJob(job);
+        state.chainJobs.shift();
+        if (job.mode === "review" && !job.albedoClosed) {
+          // Review selalu ditutup Albedo, walau pemeriksa gagal/antrean habis.
+          state.chainJobs.unshift({
+            content: job.content, mode: "review-closing",
+            queue: [{ uuid: keyOf("Albedo").uuid, closing: true }],
+            current: null, seenReplies: [], seenPrompts: [], albedoClosed: false,
+          });
+        }
+        await save(); pushSnapshot();
       }
-      const closing = turn.closing || mode === "review-closing"
-        || (mode === "review" && alias === "Albedo" && queue.length === 0);
-      const prompt = buildPrompt(alias, mode, closing);
-      const promptKey = turn.uuid + ":" + createHash("sha256").update(prompt).digest("hex");
-      if (seenPrompts.has(promptKey)) continue;
-      seenPrompts.add(promptKey);
-      const bubble = {
-        id: randomUUID(), role: "assistant", sender: keyOf(alias), senderName: alias,
-        content: "", createdAtMs: Date.now(), status: "queued", targets: [], error: null,
-      };
-      state.messages.push(bubble); save(); pushSnapshot();
-      const cookie = cookies[turn.uuid];
-      if (!cookie) {
-        bubble.status = "needs_auth"; bubble.error = "needs_auth";
-        bubble.content = "Belum login di server web. Tempel cookie sesi akun ini lewat menu akun agar bisa menjawab dari web.";
-        save(); pushSnapshot();
-      } else {
-        bubble.status = "streaming"; pushSnapshot();
-        const res = await bridgeCall(
-          { cmd: "send", cookie, prompt, boundThreadUrl: state.threadBindings[turn.uuid] || null },
-          (text) => { if (text) { bubble.content = text; pushSnapshot(); } },
-        );
-        if (res.status === "ok" && res.text?.trim()) {
-          const replyKey = turn.uuid + ":" + createHash("sha256").update(res.text.trim()).digest("hex");
-          if (seenReplies.has(replyKey)) {
-            state.messages = state.messages.filter((m) => m.id !== bubble.id);
-          } else {
-            seenReplies.add(replyKey);
-            bubble.content = res.text.trim(); bubble.status = "done"; bubble.error = null;
-            if (res.threadUrl) state.threadBindings[turn.uuid] = res.threadUrl;
-            // Mention di balasan menciptakan giliran (tanpa plafon);
-            // yang sudah antre tidak didobel.
-            if (!closing && mode !== "parallel") {
-              for (const m of mentionedIn(bubble.content, turn.uuid)) {
-                const u = keyOf(m).uuid;
-                if (!queue.some((q) => q.uuid === u)) queue.push({ uuid: u, closing: false });
-              }
+    } catch (e) {
+      console.error("rantai gagal:", e?.message || e);
+    } finally { chainRunning = false; }
+  })();
+}
+async function runJob(job) {
+  const { mode } = job;
+  while (job.queue.length || job.current) {
+    if (job.current) {
+      // Resume setelah instance mati di tengah giliran: tandai terputus.
+      const bubble = state.messages.find((m) => m.id === job.current.bubbleId);
+      if (bubble && (bubble.status === "queued" || bubble.status === "streaming")) {
+        bubble.status = "error";
+        bubble.error = "Giliran terputus karena server tidur/restart di tengah pengiriman; tidak dikirim ulang otomatis agar tidak dobel. Pakai Sinkronkan balasan atau kirim ulang bila perlu.";
+        if (!bubble.content?.trim()) bubble.content = bubble.error;
+      }
+      if (job.current.closing && aliasOf(job.current.uuid) === "Albedo") job.albedoClosed = true;
+      job.current = null;
+      await save(); pushSnapshot();
+      continue;
+    }
+    const turn = job.queue.shift();
+    const alias = aliasOf(turn.uuid);
+    if (!alias) continue;
+    if (mode === "review" && alias === "Albedo" && !turn.closing && job.queue.length) {
+      job.queue.push({ uuid: turn.uuid, closing: true }); // Albedo terakhir
+      await save();
+      continue;
+    }
+    const closing = turn.closing || mode === "review-closing"
+      || (mode === "review" && alias === "Albedo" && job.queue.length === 0);
+    const prompt = buildPrompt(alias, mode, closing);
+    const promptKey = turn.uuid + ":" + createHash("sha256").update(prompt).digest("hex");
+    if (job.seenPrompts.includes(promptKey)) { await save(); continue; }
+    job.seenPrompts.push(promptKey);
+    const bubble = {
+      id: randomUUID(), role: "assistant", sender: keyOf(alias), senderName: alias,
+      content: "", createdAtMs: Date.now(), status: "queued", targets: [], error: null,
+    };
+    state.messages.push(bubble);
+    job.current = { uuid: turn.uuid, closing, bubbleId: bubble.id };
+    await save(); pushSnapshot(); // checkpoint SEBELUM pengiriman
+    const cookie = cookies[turn.uuid];
+    if (!cookie) {
+      bubble.status = "needs_auth"; bubble.error = "needs_auth";
+      bubble.content = "Belum login di server web. Tempel cookie sesi akun ini lewat menu akun agar bisa menjawab dari web.";
+    } else {
+      bubble.status = "streaming"; pushSnapshot();
+      const res = await bridgeCall(
+        { cmd: "send", cookie, prompt, boundThreadUrl: state.threadBindings[turn.uuid] || null },
+        (text) => { if (text) { bubble.content = text; pushSnapshot(); } },
+      );
+      if (res.status === "ok" && res.text?.trim()) {
+        const replyKey = turn.uuid + ":" + createHash("sha256").update(res.text.trim()).digest("hex");
+        if (job.seenReplies.includes(replyKey)) {
+          state.messages = state.messages.filter((m) => m.id !== bubble.id);
+        } else {
+          job.seenReplies.push(replyKey);
+          bubble.content = res.text.trim(); bubble.status = "done"; bubble.error = null;
+          if (res.threadUrl) state.threadBindings[turn.uuid] = res.threadUrl;
+          if (!closing && mode !== "parallel") {
+            for (const m of mentionedIn(bubble.content, turn.uuid)) {
+              const u = keyOf(m).uuid;
+              if (!job.queue.some((q) => q.uuid === u)) job.queue.push({ uuid: u, closing: false });
             }
           }
-        } else {
-          bubble.status = res.status === "needs_auth" ? "needs_auth" : "error";
-          bubble.error = res.error || "Pengiriman protocol gagal tanpa alasan dari daemon.";
-          bubble.content = bubble.content?.trim() ? bubble.content : bubble.error;
         }
-        save(); pushSnapshot();
+      } else {
+        bubble.status = res.status === "needs_auth" ? "needs_auth" : "error";
+        bubble.error = res.error || "Pengiriman protocol gagal tanpa alasan dari daemon.";
+        bubble.content = bubble.content?.trim() ? bubble.content : bubble.error;
       }
-      if (closing && alias === "Albedo") albedoClosed = true;
     }
-    // Review selalu ditutup Albedo, walau pemeriksa gagal / antrean habis.
-    if (mode === "review" && !albedoClosed && aliasOf(keyOf("Albedo").uuid)) {
-      chainQueue.unshift({ content, targets: [keyOf("Albedo")], mode: "review-closing" });
-    }
+    if (closing && alias === "Albedo") job.albedoClosed = true;
+    job.current = null;
+    await save(); pushSnapshot(); // checkpoint SESUDAH giliran
   }
-  chainRunning = false;
 }
 
-function handleInvoke(cmd, args = {}) {
+async function handleInvoke(cmd, args = {}) {
   switch (cmd) {
     case "get_manager_state": return snapshot();
     case "select_group_chat": state.activeGroupId = args.groupId || "dewan-nazarick"; save(); return snapshot();
@@ -275,7 +374,7 @@ function handleInvoke(cmd, args = {}) {
       const uuid = args.uuid || "";
       const raw = String(args.rawCookies || "").trim();
       if (!uuid || !raw) throw new Error("Cookie kosong.");
-      cookies[uuid] = raw; save(); pushSnapshot();
+      cookies[uuid] = raw; await save(); pushSnapshot();
       return snapshot("Cookie anggota tersimpan di server.");
     }
     case "send_group_message": {
@@ -286,8 +385,8 @@ function handleInvoke(cmd, args = {}) {
         id: randomUUID(), role: "user", sender: null, senderName: "Salim-sama",
         content, createdAtMs: Date.now(), status: "done", targets, error: null,
       });
-      save(); pushSnapshot();
-      enqueueChain({ content, targets, mode: state.workflowMode });
+      pushSnapshot();
+      await enqueueChain({ content, targets, mode: state.workflowMode });
       return snapshot();
     }
     case "sync_group_message_reply": {
@@ -321,6 +420,17 @@ function handleInvoke(cmd, args = {}) {
       enqueueChain({ content: "", targets: [keyOf(aliasOf(uuid))], mode: state.workflowMode });
       return snapshot();
     }
+    case "set_client_state": {
+      // ARSIP/TUGAS/PROGRES frontend (localStorage nazarick_*) disinkronkan
+      // ke server agar ikut persisten di Supabase, bukan hanya di browser HP.
+      const k = String(args.key || "");
+      if (!k.startsWith("nazarick_")) throw new Error("Kunci client state tidak dikenal.");
+      const v = String(args.value ?? "");
+      if (v.length > 2_000_000) throw new Error("Client state terlalu besar.");
+      state.clientState[k] = v;
+      await save();
+      return snapshot();
+    }
     default:
       return snapshot(`Perintah "${cmd}" belum didukung di web app tahap ini.`);
   }
@@ -346,7 +456,7 @@ const readBody = (req) => new Promise((resolve) => { let b = ""; req.on("data", 
 
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
-  if (url.pathname === "/api/health") { res.writeHead(200, { "content-type": "application/json" }); return res.end('{"ok":true,"app":"nazarick-web"}'); }
+  if (url.pathname === "/api/health") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ ok: true, app: "nazarick-web", storage: useSupabase ? "supabase" : "file", warning: storageWarning })); }
   if (url.pathname === "/login" && req.method === "POST") {
     const body = await readBody(req);
     const given = new URLSearchParams(body).get("password") || "";
@@ -356,10 +466,15 @@ createServer(async (req, res) => {
     return res.end();
   }
   if (!authed(req)) { res.writeHead(401, { "content-type": "text/html" }); return res.end(LOGIN_HTML); }
+  kickChain(); // resume rantai ter-checkpoint setelah scale-to-zero/restart
+  if (url.pathname === "/api/client-state" && req.method === "GET") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify(state.clientState || {}));
+  }
   if (url.pathname === "/api/invoke" && req.method === "POST") {
     try {
       const { cmd, args } = JSON.parse(await readBody(req) || "{}");
-      const result = handleInvoke(cmd, args);
+      const result = await handleInvoke(cmd, args);
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify({ ok: true, result }));
     } catch (e) {
@@ -371,7 +486,12 @@ createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
     res.write(`event: manager-state-changed\ndata: ${JSON.stringify(snapshot())}\n\n`);
     sseClients.add(res);
-    req.on("close", () => sseClients.delete(res));
+    // Heartbeat + tutup sebelum batas 300 detik Vercel; EventSource browser
+    // menyambung ulang otomatis dan sambungan baru me-resume rantai.
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), 25_000);
+    const maxMs = Number(process.env.NAZARICK_SSE_MAX_MS || 240_000);
+    const closer = setTimeout(() => res.end(), maxMs);
+    req.on("close", () => { sseClients.delete(res); clearInterval(heartbeat); clearTimeout(closer); });
     return;
   }
   // Statis hasil build web (dist-web), SPA fallback ke index.html.
@@ -380,4 +500,4 @@ createServer(async (req, res) => {
   if (!existsSync(path)) { res.writeHead(503, { "content-type": "text/plain" }); return res.end("dist-web belum dibangun. Jalankan: npm run web:build"); }
   res.writeHead(200, { "content-type": MIME[extname(path)] || "application/octet-stream" });
   res.end(readFileSync(path));
-}).listen(PORT, () => console.log(`Nazarick web di http://localhost:${PORT}`));
+}).listen(PORT, () => { console.log(`Nazarick web di http://localhost:${PORT}`); kickChain(); });
