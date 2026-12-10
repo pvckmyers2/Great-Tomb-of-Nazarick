@@ -943,6 +943,9 @@ struct MuseNoiseConn {
   diag_chat_error: Option<String>,
   diag_event_names: Vec<String>,
   diag_raw_line: Option<String>,
+  diag_history_attempts: Vec<String>,
+  diag_fatal: Option<String>,
+  diag_dropped_other_thread: u32,
 }
 
 impl MuseNoiseConn {
@@ -1109,12 +1112,15 @@ impl MuseNoiseConn {
 
   fn diag_summary(&self) -> String {
     format!(
-      "subscribe_status={} chat_stream_status={} event_terlihat=[{}] error_tercatat={} baris_mentah_terakhir={}",
+      "subscribe_status={} chat_stream_status={} event_terlihat=[{}] error_tercatat={} baris_mentah_terakhir={} riwayat_dicoba=[{}] fatal={} event_utas_lain_dibuang={}",
       self.diag_subscribe_status.map(|v| v.to_string()).unwrap_or_else(|| "-".to_string()),
       self.diag_chat_status.map(|v| v.to_string()).unwrap_or_else(|| "-".to_string()),
       self.diag_event_names.join(", "),
       self.diag_chat_error.as_deref().unwrap_or("-"),
       self.diag_raw_line.as_deref().unwrap_or("-"),
+      self.diag_history_attempts.join(", "),
+      self.diag_fatal.as_deref().unwrap_or("-"),
+      self.diag_dropped_other_thread,
     )
   }
 
@@ -1988,6 +1994,9 @@ async fn connect_muse_noise(
     diag_chat_error: None,
     diag_event_names: Vec::new(),
     diag_raw_line: None,
+    diag_history_attempts: Vec::new(),
+    diag_fatal: None,
+    diag_dropped_other_thread: 0,
   })
 }
 
@@ -3363,6 +3372,190 @@ fn extract_current_turn_history_media_candidates(
   out
 }
 
+
+fn history_entry_text(entry: &Value) -> String {
+  let payload = entry.get("payload").unwrap_or(entry);
+  for container in [entry, payload] {
+    for key in ["display_text", "displayText", "content", "text"] {
+      if let Some(t) = container.get(key).and_then(|v| v.as_str()) {
+        if !t.trim().is_empty() {
+          return t.trim().to_string();
+        }
+      }
+    }
+    if let Some(parts) = container.get("content").and_then(|c| c.as_array()) {
+      let joined = parts
+        .iter()
+        .filter_map(|p| {
+          p.get("text")
+            .or_else(|| p.get("display_text"))
+            .and_then(|v| v.as_str())
+        })
+        .collect::<Vec<_>>()
+        .join("");
+      if !joined.trim().is_empty() {
+        return joined.trim().to_string();
+      }
+    }
+    if let Some(transcript) = parse_muse_transcript(container.get("transcript")) {
+      if let Some(msgs) = transcript.get("messages").and_then(|m| m.as_array()) {
+        for m in msgs.iter().rev() {
+          if m.get("role").and_then(|r| r.as_str()) == Some("assistant") {
+            let t = history_entry_text(m);
+            if !t.is_empty() {
+              return t;
+            }
+          }
+        }
+      }
+    }
+  }
+  String::new()
+}
+
+/// Balasan asisten terakhir sesudah prompt pengguna terakhir di riwayat
+/// utas. Dipakai menjemput balasan yang sudah ada di utas terikat saat
+/// event live tidak tiba (uji 12:31/12:34 WIB: prompt mendarat dan
+/// dijawab di utas Titus, grup tetap Gagal saw_message_done=false).
+fn extract_history_latest_reply(hist_val: &Value, prompt_hint: &str) -> Option<String> {
+  let root = hist_val.get("data").unwrap_or(hist_val);
+  let entries = root
+    .get("chat_events")
+    .or_else(|| root.get("messages"))
+    .or_else(|| root.get("items"))
+    .or_else(|| root.get("events"))
+    .and_then(|v| v.as_array())
+    .or_else(|| hist_val.as_array())?;
+  if entries.is_empty() {
+    return None;
+  }
+  // Utamakan giliran sesudah prompt yang cocok dengan petunjuk prompt;
+  // tanpa kecocokan pakai prompt pengguna terakhir.
+  let hint: String = prompt_hint.trim().chars().take(80).collect();
+  let matched_user_idx = if hint.chars().count() >= 12 {
+    entries.iter().rposition(|e| {
+      history_entry_role(e) == "user" && history_entry_text(e).contains(hint.trim())
+    })
+  } else {
+    None
+  };
+  let start_idx = match matched_user_idx {
+    Some(idx) => idx + 1,
+    None => entries
+      .iter()
+      .rposition(|e| history_entry_role(e) == "user")
+      .map(|idx| idx + 1)
+      .unwrap_or(0),
+  };
+  let mut parts: Vec<String> = Vec::new();
+  for entry in &entries[start_idx..] {
+    let role = history_entry_role(entry);
+    if role == "user" {
+      continue;
+    }
+    let ev_name = entry
+      .get("event")
+      .or_else(|| entry.get("type"))
+      .and_then(|v| v.as_str())
+      .unwrap_or("");
+    if role == "assistant" || ev_name == "message.assistant" || ev_name == "delta.message_done" {
+      let t = history_entry_text(entry);
+      if !t.is_empty() && !parts.iter().any(|p| p == &t || p.contains(&t)) {
+        parts.push(t);
+      }
+    }
+  }
+  if parts.is_empty() {
+    None
+  } else {
+    Some(parts.join("\n\n"))
+  }
+}
+
+async fn fetch_bound_history_reply(
+  conn: &mut MuseNoiseConn,
+  bound_chat_id: &str,
+  prompt_hint: &str,
+) -> Option<String> {
+  // Rute riwayat utas terikat: bentuk /api/chats lebih dulu (petunjuk
+  // daemon 12:11 WIB), lalu legacy dengan session_id/chat_id. Setiap
+  // percobaan dicatat di diagnostik, bukan ditelan.
+  let routes = [
+    format!("/api/chats/{bound_chat_id}/history?limit=20"),
+    format!("/api/chats/history?chat_id={bound_chat_id}&limit=20"),
+    format!("/chat/history?session_id={bound_chat_id}&limit=20"),
+    format!("/chat/history?chat_id={bound_chat_id}&limit=20"),
+  ];
+  for route in routes {
+    match conn
+      .unary_json(SERVICE_DAEMON, "GET", &route, &[], Duration::from_secs(8))
+      .await
+    {
+      Ok((st, val)) if (200..300).contains(&st) => {
+        if let Some(text) = extract_history_latest_reply(&val, prompt_hint) {
+          conn
+            .diag_history_attempts
+            .push(format!("{route} HTTP {st} balasan_ditemukan"));
+          return Some(text);
+        }
+        conn
+          .diag_history_attempts
+          .push(format!("{route} HTTP {st} tanpa_balasan"));
+      }
+      Ok((st, val)) => {
+        let snippet: String = val.to_string().chars().take(160).collect();
+        conn
+          .diag_history_attempts
+          .push(format!("{route} HTTP {st}: {snippet}"));
+      }
+      Err(err) => {
+        conn.diag_history_attempts.push(format!("{route} err: {err}"));
+      }
+    }
+  }
+  None
+}
+
+/// Jemput balasan yang sudah ada di utas terikat tanpa kirim ulang
+/// (jalur "Sinkronkan balasan" mobile; sebelumnya desktop-only dan
+/// errornya generik di toast).
+pub async fn fetch_bound_thread_reply(
+  proxy_url: Option<&url::Url>,
+  cookie_header: &str,
+  bound_thread_url: &str,
+  prompt_hint: &str,
+) -> Result<String, String> {
+  if cookie_header.trim().is_empty() {
+    return Err("Sinkronkan balasan gagal: cookie login Muse kosong, login ulang akun anggota.".to_string());
+  }
+  let bound_chat_id = extract_muse_chat_id(bound_thread_url).ok_or_else(|| {
+    format!("Sinkronkan balasan gagal: utas tetap tersimpan ({bound_thread_url}) bukan utas ber-ID.")
+  })?;
+  let client = build_protocol_http_client(proxy_url, 30)?;
+  let mut conn = match connect_muse_noise(&client, proxy_url, cookie_header).await {
+    ProtocolOutcome::Ok(c) => c,
+    ProtocolOutcome::NeedsAuth(m) => {
+      return Err(format!("Sinkronkan balasan gagal: sesi Muse kedaluwarsa ({m})."))
+    }
+    ProtocolOutcome::FallbackWebView(m) => {
+      return Err(format!("Sinkronkan balasan gagal: sambungan protocol direct gagal ({m})."))
+    }
+    ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
+  };
+  let sub_body = serde_json::json!({ "delta_stream": true }).to_string();
+  let _ = conn
+    .send_request_with_id(1, SERVICE_DAEMON, "POST", "/chat/subscribe", sub_body.as_bytes())
+    .await;
+  conn.await_subscribe_ack(Duration::from_secs(2)).await;
+  match fetch_bound_history_reply(&mut conn, &bound_chat_id, prompt_hint).await {
+    Some(text) => Ok(text),
+    None => Err(format!(
+      "Sinkronkan balasan: balasan belum ditemukan di utas terikat {bound_chat_id}. Diagnostik: {}",
+      conn.diag_summary()
+    )),
+  }
+}
+
 async fn finalize_muse_reply_media(
   conn: &mut MuseNoiseConn,
   client: &reqwest::Client,
@@ -3601,8 +3794,33 @@ async fn process_muse_event_line(
     conn.diag_raw_line = Some(line.chars().take(300).collect());
     return None;
   };
-  let ev_name = ev.get("event").and_then(|v| v.as_str()).unwrap_or("");
-  conn.diag_note_event(ev_name);
+  let raw_ev_name = ev
+    .get("event")
+    .or_else(|| ev.get("type"))
+    .or_else(|| ev.get("name"))
+    .and_then(|v| v.as_str())
+    .unwrap_or("");
+  // Varian nama event daemon dinormalisasi agar deteksi selesai tidak
+  // bergantung satu ejaan (uji 12:31/12:34: saw_message_done=false
+  // padahal balasan selesai di utas).
+  let raw_low = raw_ev_name.to_ascii_lowercase();
+  let ev_name_owned;
+  let ev_name = if matches!(
+    raw_low.as_str(),
+    "message.done" | "delta.done" | "turn.done" | "chat.done" | "agent.done"
+      | "message.completed" | "turn.completed" | "chat.completed"
+  ) {
+    "delta.message_done"
+  } else if matches!(
+    raw_low.as_str(),
+    "delta.text" | "text.delta" | "message.delta" | "delta.content"
+  ) {
+    "delta.text_append"
+  } else {
+    ev_name_owned = raw_ev_name.to_string();
+    ev_name_owned.as_str()
+  };
+  conn.diag_note_event(raw_ev_name);
   if ev_name.is_empty() {
     conn.diag_raw_line = Some(line.chars().take(300).collect());
   }
@@ -3611,7 +3829,9 @@ async fn process_muse_event_line(
   // Bukti balasan dari utas tujuan: event yang membawa chat_id/
   // thread_id/conversation_id berbeda dari utas terikat bukan balasan
   // utas ini, abaikan; yang cocok/tanpa penanda diteruskan.
-  let ev_chat_id = ["chat_id", "thread_id", "conversation_id"]
+  // Hanya chat_id/thread_id yang mengunci utas; conversation_id bisa
+  // ruang nama lain dan tidak boleh membuang semua event balasan.
+  let ev_chat_id = ["chat_id", "thread_id"]
     .iter()
     .find_map(|k| {
       payload
@@ -3627,6 +3847,7 @@ async fn process_muse_event_line(
     }
     if let Some(bound) = state.bound_chat_id.as_deref() {
       if cid != bound {
+        conn.diag_dropped_other_thread += 1;
         return None;
       }
     }
@@ -3701,7 +3922,13 @@ async fn process_muse_event_line(
         state.settle_deadline = None;
         return None;
       }
-      if let Some(t) = payload.get("text").and_then(|v| v.as_str()) {
+      if let Some(t) = payload
+        .get("text")
+        .or_else(|| payload.get("delta"))
+        .or_else(|| payload.get("content"))
+        .or_else(|| payload.get("display_text"))
+        .and_then(|v| v.as_str())
+      {
         if !t.is_empty() && state.saw_message_done {
           state.active_subagent_count = 0;
           if is_muse_waiting_activity(&state.last_activity_code) {
@@ -3819,9 +4046,11 @@ async fn process_muse_event_line(
       }
       if is_muse_idle_activity(&code)
         && state.active_subagent_count == 0
-        && state.saw_message_done
         && (!state.reply_text.trim().is_empty() || !state.media.is_empty())
       {
+        // Idle + teks balasan = selesai walau delta.message_done tidak
+        // pernah tiba; jangan tunggu stream berakhir kosong.
+        state.saw_message_done = true;
         if let Some(approval) = conn.fetch_pending_approval(ignored_approval_ids).await {
           if let Some(res) = try_handle_muse_approval(
             conn,
@@ -4289,11 +4518,13 @@ async fn stream_muse_reply(
   chat_stream_id: Option<u64>,
   auto_approve: Option<&MuseInlineAutoApprove<'_>>,
   bound_chat_id: Option<String>,
+  prompt_hint: &str,
 ) -> ProtocolOutcome<ProtocolReply> {
   let started_at = tokio::time::Instant::now();
   let hard_deadline = started_at + Duration::from_secs(360);
   let mut idle_deadline = started_at + Duration::from_secs(90);
   let mut last_probe_at = Instant::now();
+  let mut last_history_poll_at = Instant::now();
   let mut auto_rounds = 0usize;
   let mut state = MuseStreamState {
     reply_text: String::new(),
@@ -4342,6 +4573,26 @@ async fn stream_muse_reply(
     if state.had_progress_event {
       idle_deadline = (tokio::time::Instant::now() + Duration::from_secs(75)).min(hard_deadline);
       state.had_progress_event = false;
+    }
+
+    // Penjemput balasan: event live utas terikat bisa tidak tiba di
+    // kanal subscribe (uji 12:31/12:34). Jemput berkala dari riwayat
+    // utas yang sama tanpa kirim ulang.
+    if state.reply_text.trim().is_empty()
+      && state.bound_chat_id.is_some()
+      && started_at.elapsed() >= Duration::from_secs(15)
+      && last_history_poll_at.elapsed() >= Duration::from_secs(12)
+    {
+      last_history_poll_at = Instant::now();
+      let bound = state.bound_chat_id.clone().unwrap_or_default();
+      if let Some(text) = fetch_bound_history_reply(conn, &bound, prompt_hint).await {
+        state.reply_text = text;
+        state.saw_message_done = true;
+        state.settle_deadline = Some(tokio::time::Instant::now() + Duration::from_millis(800));
+        if let Some(ref tx) = progress_tx {
+          let _ = tx.send(state.reply_text.clone());
+        }
+      }
     }
 
     let now = tokio::time::Instant::now();
@@ -4554,7 +4805,10 @@ async fn stream_muse_reply(
         }
         continue;
       }
-      Err(MuseReadErr::Fatal(_)) => break,
+      Err(MuseReadErr::Fatal(msg)) => {
+        conn.diag_fatal = Some(format!("sambungan event terputus: {msg}"));
+        break;
+      }
     };
 
     match ev {
@@ -4649,6 +4903,20 @@ async fn stream_muse_reply(
     if state.had_progress_event {
       idle_deadline = (tokio::time::Instant::now() + Duration::from_secs(75)).min(hard_deadline);
       state.had_progress_event = false;
+    }
+  }
+
+  if state.reply_text.trim().is_empty() && state.bound_chat_id.is_some() {
+    let bound = state.bound_chat_id.clone().unwrap_or_default();
+    for attempt in 0..3 {
+      if let Some(text) = fetch_bound_history_reply(conn, &bound, prompt_hint).await {
+        state.reply_text = text;
+        state.saw_message_done = true;
+        break;
+      }
+      if attempt < 2 {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+      }
     }
   }
 
@@ -4876,6 +5144,7 @@ pub async fn send_and_stream_reply_with_auto_approve(
       Some(stream_sid),
       auto_approve,
       bound_chat_id.clone(),
+      prompt,
     )
     .await;
     match outcome {
@@ -4900,6 +5169,31 @@ pub async fn send_and_stream_reply_with_auto_approve(
         continue;
       }
       ProtocolOutcome::FallbackWebView(msg) => {
+        // Prompt mungkin sudah mendarat dan dijawab di utas terikat
+        // walau stream live gagal/terputus: jemput dari riwayat lewat
+        // sambungan baru, jangan kirim ulang.
+        if let (Some(bound_url), Some(_)) = (bound_thread_url, bound_chat_id.as_ref()) {
+          for attempt in 0..3 {
+            match fetch_bound_thread_reply(proxy_url, cookie_header, bound_url, prompt).await {
+              Ok(text) => {
+                return ProtocolOutcome::Ok(ProtocolReply {
+                  text,
+                  media: Vec::new(),
+                  thread_url: Some(bound_url.to_string()),
+                });
+              }
+              Err(sync_err) => {
+                if attempt == 2 {
+                  return ProtocolOutcome::FallbackWebView(format!(
+                    "{msg} rute_dicoba=[{}] jemput_riwayat={sync_err}",
+                    route_attempts.join(", ")
+                  ));
+                }
+              }
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+          }
+        }
         return ProtocolOutcome::FallbackWebView(format!(
           "{msg} rute_dicoba=[{}]",
           route_attempts.join(", ")
@@ -5003,6 +5297,7 @@ pub async fn resolve_approval_and_resume(
     None,
     None,
     None,
+    "",
   )
   .await
 }
@@ -5497,5 +5792,20 @@ mod tests {
       Some("q-1")
     );
     assert_eq!(extract_muse_chat_id("https://muse.ai/"), None);
+  }
+  #[test]
+  fn extract_history_latest_reply_after_prompt() {
+    let hist = serde_json::json!({"chat_events":[
+      {"role":"user","content":"pertanyaan lama sekali"},
+      {"role":"assistant","display_text":"jawaban lama"},
+      {"role":"user","content":"@Titus Annaeus Secundus uji tujuan pesan sekarang"},
+      {"event":"message.assistant","payload":{"display_text":"Siap, Salim-sama. Balasan dari utas Titus."}}
+    ]});
+    assert_eq!(
+      extract_history_latest_reply(&hist, "@Titus Annaeus Secundus uji tujuan pesan sekarang").as_deref(),
+      Some("Siap, Salim-sama. Balasan dari utas Titus.")
+    );
+    let empty = serde_json::json!({"messages":[{"role":"user","content":"halo"}]});
+    assert_eq!(extract_history_latest_reply(&empty, "halo"), None);
   }
 }

@@ -11805,3 +11805,12 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-task-status.st-progress-selesai{color:#7fe3a8;border-color:rgba(90,200,140,.65)}
 
 .naz-progress-close-btn{display:inline-flex;align-items:center;min-height:30px;padding:4px 12px;margin:0 0 8px;border-radius:999px;border:1px solid rgba(201,162,39,.55);background:rgba(42,26,58,.65);color:#F2D98C;font-size:12px;font-weight:700;cursor:pointer}
+
+/* Diagnostik gagal terang terbaca di latar gelap Nazarick + toast error
+   tidak terpotong (uji 12:31/12:34: teks gelap, toast generik) */
+.group-error-box{background:rgba(127,29,29,.55)!important;border:1px solid rgba(248,113,113,.65)!important;color:#ffe4e6!important}
+.group-error-box>span{color:#ffe4e6!important}
+.group-auth-card{background:rgba(120,53,15,.55)!important;border:1px solid rgba(251,191,36,.55)!important;color:#fef3c7!important}
+.group-auth-card>span{color:#fef3c7!important}
+.wx-desktop>.wx-top-toast,.wx-mobile>.wx-top-toast{height:auto!important;min-height:32px;max-width:min(92vw,560px)!important;padding-top:8px;padding-bottom:8px;border-radius:14px!important;align-items:flex-start}
+.wx-top-toast-text{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;line-height:1.45}

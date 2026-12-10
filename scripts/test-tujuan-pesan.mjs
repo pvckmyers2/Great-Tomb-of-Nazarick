@@ -8,6 +8,8 @@ const sm = readFileSync(new URL("../src-tauri/src/session_manager.rs", import.me
 const pm = readFileSync(new URL("../src-tauri/src/protocol_muse.rs", import.meta.url), "utf8");
 const st = readFileSync(new URL("../src-tauri/src/storage.rs", import.meta.url), "utf8");
 const mainTs = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+const i18n = readFileSync(new URL("../src/i18n.ts", import.meta.url), "utf8");
+const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 const sa = readFileSync(new URL("../src-tauri/src/site_adapters.rs", import.meta.url), "utf8");
 
 // Binding menyimpan judul utas tetap (mis. "Titus — Dewan Nazarick").
@@ -100,4 +102,18 @@ assert(!pm.includes('"/chat/stream".to_string(), Some(("chat_id"'),
 assert(pm.includes("fn muse_daemon_route_rejected"), "penjaga penolakan tegas rute tidak ada");
 assert(pm.includes('msg.contains("invalid_params")'), "invalid_params daemon tidak dikenali");
 assert(pm.includes("rute_dicoba=["), "rute yang dicoba/respons daemon tidak tampil saat gagal");
+// Uji 12:31/12:34: balasan ada di utas terikat tapi tidak masuk grup;
+// jemput riwayat live+sinkron tanpa kirim ulang, diagnostik terang,
+// toast tidak generik/terpotong.
+assert(pm.includes("fn extract_history_latest_reply"), "ekstraksi balasan riwayat tidak ada");
+assert(pm.includes("pub async fn fetch_bound_thread_reply"), "jemput balasan utas terikat tidak ada");
+assert(pm.includes("fetch_bound_history_reply(conn, &bound, prompt_hint)"), "polling riwayat di stream tidak ada");
+assert(pm.includes("jemput_riwayat="), "pemulihan sambungan baru tanpa kirim ulang tidak ada");
+assert(pm.includes("sambungan event terputus"), "fatal sambungan tidak tercatat di diagnostik");
+assert(pm.includes("riwayat_dicoba=["), "percobaan riwayat tidak tampil di diagnostik");
+assert(sm.includes("Sinkronkan balasan di mobile"), "sinkron mobile masih desktop-only");
+assert(!sm.includes("群聊功能暂仅支持桌面端"), "error sinkron desktop-only masih ada");
+assert(i18n.includes("Terjadi kendala: ${trimmed}"), "toast masih generik menelan alasan");
+assert(css.includes(".group-error-box>span{color:#ffe4e6"), "teks diagnostik masih gelap");
+assert(css.includes(".wx-top-toast-text{white-space:normal"), "toast masih terpotong satu baris");
 console.log("test-tujuan-pesan: OK");

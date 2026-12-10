@@ -513,7 +513,8 @@ export function tBackend(source: string): string {
     }
   }
   if (language === "id") {
-    return "Terjadi kendala. Periksa akun terkait, lalu coba lagi.";
+    // Jangan telan alasan asli jadi toast generik: tampilkan detailnya.
+    return `Terjadi kendala: ${trimmed}`;
   }
   return source;
 }

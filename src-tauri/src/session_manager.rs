@@ -26951,8 +26951,110 @@ impl SessionManager {
   ) -> Result<ManagerSnapshot, String> {
     #[cfg(not(desktop))]
     {
-      let _ = (app, group_id, msg_id);
-      Err("群聊功能暂仅支持桌面端".to_string())
+      // Sinkronkan balasan di mobile: jemput balasan yang sudah ada di
+      // utas terikat anggota lewat protocol direct, tanpa kirim ulang.
+      // Sebelumnya desktop-only dan errornya tampil generik di toast.
+      let (member_key, raw_user_content, bound_thread_url, proxy_url) = {
+        let locked = self.inner.lock().await;
+        let g_idx = locked
+          .store
+          .group_chats
+          .iter()
+          .position(|g| g.id == group_id)
+          .ok_or_else(|| "Sinkronkan balasan gagal: grup tidak ditemukan.".to_string())?;
+        let msg_idx = locked.store.group_chats[g_idx]
+          .messages
+          .iter()
+          .position(|m| m.id == msg_id && m.role == "assistant")
+          .ok_or_else(|| "Sinkronkan balasan gagal: pesan balasan tidak ditemukan.".to_string())?;
+        let target_msg = &locked.store.group_chats[g_idx].messages[msg_idx];
+        if matches!(
+          target_msg.status,
+          GroupReplyStatus::Queued | GroupReplyStatus::Sending | GroupReplyStatus::Streaming
+        ) {
+          return Err("Sinkronkan balasan: pesan masih dibuat, tunggu sebentar lalu coba lagi.".to_string());
+        }
+        let member_key = target_msg
+          .sender
+          .clone()
+          .ok_or_else(|| "Sinkronkan balasan gagal: anggota pengirim tidak tercatat.".to_string())?;
+        if !member_key.provider_id.is_muse() {
+          return Err("Sinkronkan balasan: jalur jemput riwayat hanya untuk anggota Muse; gunakan Ulangi untuk anggota lain.".to_string());
+        }
+        let alias = Self::resolve_member_alias_locked(&locked, &member_key).unwrap_or_default();
+        let bound_thread_url = Self::naz_official_member_thread_for_key(Some(&member_key), &alias)
+          .map(|(u, _)| u.to_string())
+          .or_else(|| {
+            locked.store.group_chats[g_idx]
+              .thread_bindings
+              .iter()
+              .find(|tb| tb.member == member_key)
+              .map(|tb| tb.thread_url.clone())
+          })
+          .ok_or_else(|| {
+            "Sinkronkan balasan gagal: utas tetap anggota belum terikat, balasan tidak bisa dijemput.".to_string()
+          })?;
+        let proxy_url = Self::find_group_member_account_locked(&locked, &member_key)
+          .and_then(|acc| Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten());
+        let raw_user_content = locked.store.group_chats[g_idx].messages[..msg_idx]
+          .iter()
+          .rev()
+          .find(|m| m.role == "user" && !m.content.trim().is_empty())
+          .map(|m| m.content.clone())
+          .unwrap_or_default();
+        (member_key, raw_user_content, bound_thread_url, proxy_url)
+      };
+      let cookie_header = self
+        .read_protocol_cookie_header_for_key(app, &member_key)
+        .await
+        .map_err(|e| format!("Sinkronkan balasan gagal membaca sesi anggota: {e}"))?;
+      if cookie_header.trim().is_empty() {
+        return Err("Sinkronkan balasan gagal: cookie login Muse kosong, login ulang akun anggota.".to_string());
+      }
+      let fetched = crate::protocol_muse::fetch_bound_thread_reply(
+        proxy_url.as_ref(),
+        &cookie_header,
+        &bound_thread_url,
+        &raw_user_content,
+      )
+      .await?;
+      let final_text = Self::clean_extracted_reply_text(&fetched);
+      if final_text.trim().is_empty() {
+        return Err(format!(
+          "Sinkronkan balasan: riwayat utas terikat {bound_thread_url} belum memuat teks balasan."
+        ));
+      }
+      let snap = {
+        let mut locked = self.inner.lock().await;
+        let g = locked
+          .store
+          .group_chats
+          .iter_mut()
+          .find(|g| g.id == group_id)
+          .ok_or_else(|| "Sinkronkan balasan gagal: grup tidak ditemukan.".to_string())?;
+        let m = g
+          .messages
+          .iter_mut()
+          .find(|m| m.id == msg_id && m.role == "assistant")
+          .ok_or_else(|| "Sinkronkan balasan gagal: pesan balasan tidak ditemukan.".to_string())?;
+        let prev_status = m.status;
+        let prev_content = std::mem::replace(&mut m.content, final_text);
+        let prev_error = m.error.take();
+        m.status = GroupReplyStatus::Done;
+        if let Err(err) = save_store_atomic(&locked.store_path, &locked.store) {
+          if let Some(g_rev) = locked.store.group_chats.iter_mut().find(|g| g.id == group_id) {
+            if let Some(m_rev) = g_rev.messages.iter_mut().find(|m| m.id == msg_id) {
+              m_rev.status = prev_status;
+              m_rev.content = prev_content;
+              m_rev.error = prev_error;
+            }
+          }
+          return Err(format!("Sinkronkan balasan gagal menyimpan: {err}"));
+        }
+        Self::snapshot_from_locked(&locked)
+      };
+      self.emit_snapshot(app, &snap);
+      Ok(snap)
     }
 
     #[cfg(desktop)]
