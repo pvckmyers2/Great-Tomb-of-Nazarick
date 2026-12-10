@@ -11342,7 +11342,7 @@ function formatComposerHintText(
       : workflowMode === "review"
         ? "Review (rantai pemeriksa → vonis Albedo)"
         : workflowMode === "a2a_relay"
-          ? "A2A Relay (antre satu per satu, pengaman anti-putaran)"
+          ? "A2A Relay (antre satu per satu, tanpa batas giliran)"
           : workflowMode === "free_discussion"
             ? "Diskusi Bebas (tanpa batas giliran, Albedo menjaga topik; ganti mode untuk menghentikan)"
             : "Paralel";

@@ -31,7 +31,7 @@ use serde::Serialize;
 use std::collections::VecDeque;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::Arc;
 #[cfg(desktop)]
 use tauri::Manager;
@@ -42,11 +42,11 @@ use uuid::Uuid;
 
 pub const APP_TITLE: &str = "Nazarick";
 const MAX_GROUP_MEMBERS: usize = 30;
-/// Pengaman anti-putaran A2A Relay (bukan batas kuota): diskusi boleh
-/// berjalan sampai selesai, tetapi berhenti dan meminta keputusan
-/// Salim-sama bila mencapai 12 giliran relay atau berulang tanpa kemajuan.
-/// Salim-sama bisa melanjutkannya dengan pesan baru.
-const A2A_RELAY_SAFEGUARD_TURNS: usize = 12;
+/// Review dan A2A Relay tanpa plafon giliran (koreksi Salim-sama
+/// 2026-12-10): sesi berhenti alami bila selesai, atau dihentikan
+/// Salim-sama lewat tombol Stop, ganti mode, atau instruksi baru.
+/// Saringan duplikat (jawaban identik dan prompt relay yang sama)
+/// tetap berlaku sebagai pencegah putaran tanpa kemajuan.
 
 /// Instruksi arsip tersinkron khusus Titus: keputusan penting dicatat ke
 /// log bersama Drive agar Titus menjadi catatan Nazarick, bukan hanya arsip
@@ -26601,11 +26601,8 @@ impl SessionManager {
         GroupWorkflowMode::A2aRelay | GroupWorkflowMode::FreeDiscussion => {
           let initial_visited: Vec<AccountKey> =
             dispatch_jobs.iter().map(|(_, k, _, _, _)| k.clone()).collect();
-          // A2A Relay: pengaman bersama berhenti bila berulang tanpa
-          // kemajuan atau mencapai A2A_RELAY_SAFEGUARD_TURNS giliran.
-          // Diskusi Bebas: tanpa batas giliran (anggaran tidak dipakai).
-          let relay_budget = Arc::new(AtomicUsize::new(0));
-          let stop_notice_sent = Arc::new(AtomicBool::new(false));
+          // A2A Relay dan Diskusi Bebas sama-sama tanpa plafon
+          // giliran; yang mencegah putaran hanya saringan duplikat.
           let seen_replies = Arc::new(std::sync::Mutex::new(HashSet::new()));
           // Cegah dispatch ganda: prompt relay yang sama tidak dikirim
           // dua kali ke anggota yang sama dalam satu diskusi.
@@ -26638,8 +26635,6 @@ impl SessionManager {
                   raw_content.clone(),
                   0,
                   initial_visited.clone(),
-                  Arc::clone(&relay_budget),
-                  Arc::clone(&stop_notice_sent),
                   Arc::clone(&seen_replies),
                   Arc::clone(&active_members),
                   Arc::clone(&dispatched_prompts),
@@ -28293,7 +28288,7 @@ impl SessionManager {
         .join("、");
       if !other_names.is_empty() {
         user_sections.push(format!(
-          "[Aturan A2A Relay]\nDiskusi A2A boleh berlanjut sampai selesai atau keputusan tercapai. Bila perlu meneruskan ke anggota lain, cantumkan @nama lengkapnya di akhir jawaban (pilihan: {other_names}); untuk memanggil semua anggota room tulis \"seluruh anggota Dewan\" (atau \"semua anggota\"/\"semuanya\"/\"pasukan\"), dan tiap anggota kebagian giliran menjawab sekali; bila tidak perlu, jangan menulis @. Hindari mengulang isi yang sama tanpa kemajuan; bila keputusan sudah tercapai, berhenti dan minta keputusan Salim-sama. Sebagai pengaman anti-putaran, relay berhenti setelah {A2A_RELAY_SAFEGUARD_TURNS} giliran relay. Rangkuman penutup tidak boleh menutup sebelum semua yang ditugasi benar-benar mengirim atau dinyatakan nyangkut menurut aturan 2 menit; bila masih ada yang belum mengirim, sebut siapa yang ditunggu dan jangan tutup."
+          "[Aturan A2A Relay]\nDiskusi A2A boleh berlanjut sampai selesai atau keputusan tercapai. Bila perlu meneruskan ke anggota lain, cantumkan @nama lengkapnya di akhir jawaban (pilihan: {other_names}); untuk memanggil semua anggota room tulis \"seluruh anggota Dewan\" (atau \"semua anggota\"/\"semuanya\"/\"pasukan\"), dan tiap anggota kebagian giliran menjawab sekali; bila tidak perlu, jangan menulis @. Hindari mengulang isi yang sama tanpa kemajuan; bila keputusan sudah tercapai, berhenti dan minta keputusan Salim-sama. Tidak ada batas giliran; diskusi berhenti alami bila selesai, atau bila Salim-sama menghentikannya (tombol Stop, ganti mode, atau instruksi baru). Rangkuman penutup tidak boleh menutup sebelum semua yang ditugasi benar-benar mengirim atau dinyatakan nyangkut menurut aturan 2 menit; bila masih ada yang belum mengirim, sebut siapa yang ditunggu dan jangan tutup."
         ));
       }
     }
@@ -28337,7 +28332,7 @@ impl SessionManager {
           " Albedo adalah koordinator penutup Review yang memberi vonis dan daftar revisi."
         };
         user_sections.push(format!(
-          "[Aturan Review]\nIni mode Review berantai seperti A2A Relay: pemeriksa antre satu per satu dan boleh menanggapi silang temuan pemeriksa lain. Bila perlu pemeriksa lain menanggapi temuanmu, akhiri jawaban dengan @nama lengkapnya (pilihan: {other_names}); nama setelah @ jangan dihilangkan, dan @nama yang kamu tulis menciptakan giliran bagi yang disebut. Bila pemeriksaanmu selesai dan siap ditutup, akhiri dengan @Albedo.{closing_note} Hindari mengulang isi yang sama tanpa kemajuan; sebagai pengaman anti-putaran, rantai berhenti setelah {A2A_RELAY_SAFEGUARD_TURNS} giliran relay. Rangkuman penutup tidak boleh menutup sebelum semua yang ditugasi benar-benar mengirim atau dinyatakan nyangkut menurut aturan 2 menit; bila masih ada yang belum mengirim, sebut siapa yang ditunggu dan jangan tutup."
+          "[Aturan Review]\nIni mode Review berantai seperti A2A Relay: pemeriksa antre satu per satu dan boleh menanggapi silang temuan pemeriksa lain. Bila perlu pemeriksa lain menanggapi temuanmu, akhiri jawaban dengan @nama lengkapnya (pilihan: {other_names}); nama setelah @ jangan dihilangkan, dan @nama yang kamu tulis menciptakan giliran bagi yang disebut. Bila pemeriksaanmu selesai dan siap ditutup, akhiri dengan @Albedo.{closing_note} Hindari mengulang isi yang sama tanpa kemajuan. Tidak ada batas giliran; rantai berhenti alami bila pemeriksaan selesai dan ditutup Albedo, atau bila Salim-sama menghentikannya (tombol Stop, ganti mode, atau instruksi baru). Rangkuman penutup tidak boleh menutup sebelum semua yang ditugasi benar-benar mengirim atau dinyatakan nyangkut menurut aturan 2 menit; bila masih ada yang belum mengirim, sebut siapa yang ditunggu dan jangan tutup."
         ));
       }
     }
@@ -31502,9 +31497,8 @@ impl SessionManager {
     if mention_all {
       // Panggilan semua: tiap anggota room kebagian giliran menjawab
       // sekali (selain pembicara), tidak dipotong batas per hop.
-      // Ledakan dicegah pengaman bersama di run_group_a2a_chain:
-      // anggaran 12 giliran relay, klaim anggota aktif, dan dedup
-      // prompt/jawaban yang sama.
+      // Ledakan dicegah klaim anggota aktif dan dedup prompt/jawaban
+      // yang sama di run_group_a2a_chain (tanpa plafon giliran).
       let mut targets: Vec<AccountKey> = Vec::new();
       for (k, _) in eligible_members {
         if k != speaker && !visited.contains(k) && !targets.contains(k) {
@@ -31525,11 +31519,11 @@ impl SessionManager {
   /// @nama di balasan pemeriksa menciptakan giliran bagi yang disebut
   /// (termasuk @Albedo untuk menutup), anggota boleh menanggapi silang
   /// temuan pemeriksa lain lebih dari sekali bila dirujuk lagi, dan
-  /// Albedo menutup dengan vonis + daftar revisi. Pengaman yang sama
-  /// dengan A2A tetap berlaku: anggaran
-  /// A2A_RELAY_SAFEGUARD_TURNS giliran relay, saringan jawaban identik,
-  /// dedup prompt relay yang sama, dan target yang sudah antre tidak
-  /// diantrekan dobel. Mengganti mode menghentikan rantai.
+  /// Albedo menutup dengan vonis + daftar revisi. Tanpa plafon
+  /// giliran, sama seperti A2A; saringan jawaban identik, dedup
+  /// prompt relay yang sama, dan target yang sudah antre tidak
+  /// diantrekan dobel tetap berlaku. Mengganti mode menghentikan
+  /// rantai.
   async fn run_group_review_pipeline(
     self: Arc<Self>,
     app: AppHandle,
@@ -31559,8 +31553,6 @@ impl SessionManager {
       .iter()
       .map(|(_, k, _, _, _, _)| a2a_dedup_key(&k.uuid, &raw_user_content))
       .collect();
-    let mut relay_turns = 0usize;
-    let mut stop_notice_sent = false;
     let mut closing_done = false;
     let mut turns_done = 0usize;
 
@@ -31810,7 +31802,6 @@ impl SessionManager {
             Option<ProviderId>,
             u8,
           )> = Vec::new();
-          let mut notice: Option<GroupChatMessage> = None;
           if let Some(g_idx) = locked
             .store
             .group_chats
@@ -31835,7 +31826,6 @@ impl SessionManager {
               );
               let queued_keys: Vec<AccountKey> =
                 queue.iter().map(|(_, k, _, _, _, _)| k.clone()).collect();
-              let mut budget_cut = false;
               for target_key in targets {
                 if queued_keys.contains(&target_key) {
                   continue;
@@ -31852,13 +31842,6 @@ impl SessionManager {
                   target_alias.eq_ignore_ascii_case("Albedo");
                 if target_is_albedo && closing_done {
                   continue;
-                }
-                if !target_is_albedo {
-                  if relay_turns >= A2A_RELAY_SAFEGUARD_TURNS {
-                    budget_cut = true;
-                    continue;
-                  }
-                  relay_turns += 1;
                 }
                 let reply_msg_id = Uuid::new_v4().hyphenated().to_string();
                 locked.store.group_chats[g_idx].messages.push(GroupChatMessage {
@@ -31899,34 +31882,6 @@ impl SessionManager {
                   None,
                   if target_is_albedo { 2 } else { 1 },
                 ));
-              }
-              if budget_cut && !stop_notice_sent {
-                stop_notice_sent = true;
-                notice = Some(GroupChatMessage {
-                  id: Uuid::new_v4().hyphenated().to_string(),
-                  role: "assistant".to_string(),
-                  sender: None,
-                  sender_name: "Dewan Nazarick".to_string(),
-                  content: format!(
-                    "Rantai Review berhenti sebagai pengaman anti-putaran: batas pengaman {A2A_RELAY_SAFEGUARD_TURNS} giliran relay tercapai. Albedo tetap menutup dengan vonis; Review bisa dilanjutkan dengan pesan baru."
-                  ),
-                  created_at_ms: now_ms(),
-                  status: GroupReplyStatus::Done,
-                  targets: Vec::new(),
-                  error: None,
-                  stage_label: Some(
-                    "Review berhenti · menunggu keputusan Salim-sama".to_string(),
-                  ),
-                  hop_depth: kind + 1,
-                  auto_routed_channel: None,
-                  media: Vec::new(),
-                  pending_approval: None,
-                  remote_id: None,
-                  note_actions: Vec::new(),
-                });
-              }
-              if let Some(n) = notice {
-                locked.store.group_chats[g_idx].messages.push(n);
               }
             }
           }
@@ -32048,8 +32003,6 @@ impl SessionManager {
     raw_user_content: String,
     hop_depth: u8,
     visited: Vec<AccountKey>,
-    relay_budget: Arc<AtomicUsize>,
-    stop_notice_sent: Arc<AtomicBool>,
     seen_replies: Arc<std::sync::Mutex<HashSet<String>>>,
     active_members: Arc<std::sync::Mutex<HashSet<String>>>,
     dispatched_prompts: Arc<std::sync::Mutex<HashSet<String>>>,
@@ -32156,8 +32109,8 @@ impl SessionManager {
       }
       let is_free_discussion = chain_mode == GroupWorkflowMode::FreeDiscussion;
       let eligible_members = Self::collect_group_eligible_members_locked(&locked, g_idx);
-      // Anggota boleh bergiliran lagi; yang dicegah hanya putaran tanpa
-      // kemajuan dan relay tanpa henti, bukan diskusi panjang.
+      // Anggota boleh bergiliran lagi tanpa plafon giliran; yang
+      // dicegah hanya putaran duplikat tanpa kemajuan.
       // Multi-mention berurutan: semua @nama yang disebut antre
       // satu per satu, tidak dipotong batas per hop.
       let mut next_targets = Self::select_a2a_relay_targets(
@@ -32199,73 +32152,6 @@ impl SessionManager {
       if next_targets.is_empty() {
         return;
       }
-      // Pengaman anti-putaran saja: anggaran bersama
-      // A2A_RELAY_SAFEGUARD_TURNS giliran relay, atau pengulangan isi
-      // yang sama tanpa kemajuan. Kedalaman relay tidak lagi memotong
-      // diskusi panjang.
-      let mut budget_cut = false;
-      let mut stop_reason = "batas pengaman anti-putaran tercapai";
-      if !is_free_discussion {
-        let _ = &mut stop_reason;
-        let mut reserved = 0usize;
-        while reserved < next_targets.len() {
-          let used = relay_budget.load(Ordering::SeqCst);
-          if used >= A2A_RELAY_SAFEGUARD_TURNS {
-            break;
-          }
-          if relay_budget
-            .compare_exchange(used, used + 1, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-          {
-            reserved += 1;
-          }
-        }
-        if reserved < next_targets.len() {
-          budget_cut = true;
-        }
-        if reserved < next_targets.len() {
-          let mut active = active_members.lock().unwrap_or_else(|e| e.into_inner());
-          for dropped in &next_targets[reserved..] {
-            active.remove(&dropped.uuid);
-          }
-        }
-        next_targets.truncate(reserved);
-      }
-      if budget_cut && !stop_notice_sent.swap(true, Ordering::SeqCst) {
-        let notice_id = Uuid::new_v4().hyphenated().to_string();
-        locked.store.group_chats[g_idx].messages.push(GroupChatMessage {
-          id: notice_id,
-          role: "assistant".to_string(),
-          sender: None,
-          sender_name: "Dewan Nazarick".to_string(),
-          content: format!(
-            "Diskusi A2A berhenti sebagai pengaman anti-putaran: {stop_reason} (pengaman {A2A_RELAY_SAFEGUARD_TURNS} giliran relay). Mohon keputusan Salim-sama; diskusi bisa dilanjutkan dengan pesan baru."
-          ),
-          created_at_ms: now_ms(),
-          status: GroupReplyStatus::Done,
-          targets: Vec::new(),
-          error: None,
-          stage_label: Some("A2A berhenti · menunggu keputusan Salim-sama".to_string()),
-          hop_depth,
-          auto_routed_channel: None,
-          media: Vec::new(),
-          pending_approval: None,
-          remote_id: None,
-          note_actions: Vec::new(),
-        });
-      }
-      if next_targets.is_empty() {
-        if budget_cut {
-          if save_store_atomic(&locked.store_path, &locked.store).is_err() {
-            return;
-          }
-          let snap = Self::snapshot_from_locked(&locked);
-          self.emit_snapshot(&app, &snap);
-          return;
-        }
-        return;
-      }
-
       let speaker_raw_alias = Self::resolve_member_alias_locked(&locked, &actual_key)
         .unwrap_or_else(|| actual_key.uuid.chars().take(6).collect());
       let speaker_alias = Self::format_disambiguated_member_mention_token(
@@ -32338,8 +32224,6 @@ impl SessionManager {
             relay_prompt,
             next_hop,
             next_visited,
-            Arc::clone(&relay_budget),
-            Arc::clone(&stop_notice_sent),
             Arc::clone(&seen_replies),
             Arc::clone(&active_members),
             Arc::clone(&dispatched_prompts),

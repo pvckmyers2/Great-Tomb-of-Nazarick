@@ -38,9 +38,18 @@ assert(session.includes("[Aturan Review]"),
   "prompt anggota harus menjelaskan estafet mention Review");
 assert(session.includes("akhiri dengan @Albedo agar koordinator memberi vonis"));
 
-// Pengaman yang sama dengan A2A tetap berlaku.
-assert(session.includes("Rantai Review berhenti sebagai pengaman anti-putaran"));
-assert(session.includes("relay_turns >= A2A_RELAY_SAFEGUARD_TURNS"));
+// Tanpa plafon giliran (koreksi Salim-sama 2026-12-10): Review sama
+// dengan A2A, berhenti alami / Stop / ganti mode / instruksi baru.
+assert(!session.includes("A2A_RELAY_SAFEGUARD_TURNS"),
+  "plafon 12 giliran harus hilang dari Review dan A2A");
+assert(!session.includes("12 giliran"),
+  "tidak boleh ada sisa teks plafon 12 giliran");
+assert(!session.includes("relay_budget") && !session.includes("budget_cut"),
+  "anggaran relay dan pemberitahuan berhenti karena plafon harus hilang");
+assert(session.includes("Tidak ada batas giliran; rantai berhenti alami"),
+  "prompt Review harus menyatakan tanpa batas giliran");
+assert(session.includes("Tidak ada batas giliran; diskusi berhenti alami"),
+  "prompt A2A harus menyatakan tanpa batas giliran");
 assert(session.includes("seen_replies.insert(a2a_dedup_key(&actual_key.uuid, &reply_text))"),
   "saringan jawaban identik harus berlaku di Review");
 assert(session.includes("Review dihentikan karena mode diganti"),
@@ -53,5 +62,6 @@ assert(session.includes("GroupWorkflowMode::A2aRelay | GroupWorkflowMode::FreeDi
 assert(session.includes("[Aturan A2A Relay]"));
 assert(session.includes("[Aturan Diskusi Bebas]"));
 assert(main.includes("Review (rantai pemeriksa → vonis Albedo)"));
+assert(main.includes("A2A Relay (antre satu per satu, tanpa batas giliran)"));
 
 console.log("test-review-chain: semua lolos");
