@@ -116,4 +116,26 @@ assert(!sm.includes("群聊功能暂仅支持桌面端"), "error sinkron desktop
 assert(i18n.includes("Terjadi kendala: ${trimmed}"), "toast masih generik menelan alasan");
 assert(css.includes(".group-error-box>span{color:#ffe4e6"), "teks diagnostik masih gelap");
 assert(css.includes(".wx-top-toast-text{white-space:normal"), "toast masih terpotong satu baris");
+// Review penjemput balasan ditutup 13:10 WIB, daftar revisi 1-5:
+// (1) badan respons 200 dicatat, tanpa tebakan rute baru;
+// (2) deteksi selesai + saring event per utas incl. session_id/channel;
+// (3) sambung ulang event; (4) sinkron error rinci;
+// (5) diagnostik terang, salin di bubble error, Mandarin dibersihkan.
+assert(pm.includes("fn history_body_diag"), "diagnostik badan respons 200 tidak ada");
+assert(pm.includes("kunci_atas=["), "kunci JSON tingkat atas tidak dicatat");
+assert(pm.includes("larik_entri=["), "jumlah entri badan tidak dicatat");
+assert(pm.includes("cuplikan="), "cuplikan badan terbatas tidak dicatat");
+assert(pm.includes("tanpa_balasan {body_diag}"), "badan 200 tanpa balasan tidak tampil");
+assert(pm.includes("fn collect_history_entry_arrays"), "parser riwayat rekursif tidak ada");
+assert(pm.includes("utas_lain={body_chat_id}"), "badan utas lain tidak ditolak");
+assert(pm.includes("session_id_event=["), "session_id event tidak dicatat");
+assert(pm.includes('channel == "main" && is_thread == Some(false)'), "event kanal utama tidak disaring");
+assert(pm.includes("diag_reconnects < 2"), "sambung ulang event tidak ada");
+assert(pm.includes("sambung_ulang={}"), "hitung sambung ulang tidak tampil");
+assert(pm.includes("Message::Ping"), "keepalive sambungan event tidak ada");
+assert(mainTs.includes("msg.content.trim() || msg.error"), "tombol salin bubble error grup tidak ada");
+assert(mainTs.includes("msg?.error ? tBackend(msg.error)"), "salin bubble error tidak menyalin alasan");
+assert(i18n.includes("Bersihkan sisa teks Mandarin"), "pembersihan Mandarin error tidak ada");
+assert(!pm.includes("Muse lease-vm 失败"), "error lease-vm Mandarin masih bocor");
+assert(!pm.includes("连接已关闭"), "error sambungan Mandarin masih bocor");
 console.log("test-tujuan-pesan: OK");

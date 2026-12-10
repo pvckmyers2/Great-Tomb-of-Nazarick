@@ -10027,7 +10027,9 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
                   : "";
               const copyBtnHtml = msg.content.trim()
                 ? `<button class="mini-link-btn naz-copy-icon-btn" data-copy-direct-msg-id="${escapeHtml(msg.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button><button class="mini-link-btn" data-save-note-direct-id="${escapeHtml(msg.id)}" type="button">${tHtml("存笔记")}</button>`
-                : "";
+                : msg.error
+                  ? `<button class="mini-link-btn naz-copy-icon-btn" data-copy-direct-msg-id="${escapeHtml(msg.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button>`
+                  : "";
               const metaParts = [
                 !isMobile ? `<span class="group-msg-name">${escapeHtml(cfg.displayName)}</span>` : "",
                 statusPill,
@@ -11610,7 +11612,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               ? `<button class="group-pin-icon-btn naz-sync-btn ${isSyncing ? "is-spinning" : ""}" data-sync-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("同步最新回复（不重发）")}" aria-label="${tHtml("同步最新回复")}" type="button" ${isSyncing ? "disabled" : ""}>${ICON_REFRESH}</button>`
               : "";
             const pinBtnHtml = "";
-            const copyBtnHtml = msg.content.trim()
+            const copyBtnHtml = msg.content.trim() || msg.error
               ? `<button class="group-pin-icon-btn naz-copy-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="Salin" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button>`
               : "";
             const replyBtnHtml = senderKey && msg.content.trim() && msg.status === "done"
@@ -13312,8 +13314,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         ? state.groupChats.find((g) => g.id === state.activeGroupId)
         : undefined;
       const msg = activeGroup?.messages.find((m) => m.id === mid);
-      if (msg?.content) {
-        void copyTextWithFlash(msg.content, btn);
+      const copyText = msg?.content?.trim() ? msg.content : msg?.error ? tBackend(msg.error) : "";
+      if (copyText) {
+        void copyTextWithFlash(copyText, btn);
       }
     });
   });
@@ -15952,8 +15955,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           (c) => (c.providerId ?? "cue") === activeDirectPid && c.accountUuid === activeCueUuid
         );
         const msg = chat?.messages.find((m) => m.id === mid);
-        if (msg?.content) {
-          void copyTextWithFlash(msg.content, btn);
+        const copyText = msg?.content?.trim() ? msg.content : msg?.error ? tBackend(msg.error) : "";
+        if (copyText) {
+          void copyTextWithFlash(copyText, btn);
         }
       });
     });

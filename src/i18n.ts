@@ -513,8 +513,31 @@ export function tBackend(source: string): string {
     }
   }
   if (language === "id") {
-    // Jangan telan alasan asli jadi toast generik: tampilkan detailnya.
-    return `Terjadi kendala: ${trimmed}`;
+    // Bersihkan sisa teks Mandarin app base dari pesan error, tetapi
+    // jangan telan alasan aslinya: detail non-Mandarin tetap tampil.
+    const cleaned = trimmed
+      .replace(/Muse lease-vm 失败/g, "Muse lease-vm gagal")
+      .replace(/连接已关闭/g, "sambungan tertutup")
+      .replace(/请求/g, "permintaan")
+      .replace(/超时/g, "kehabisan waktu")
+      .replace(/失败/g, "gagal")
+      .replace(/错误/g, "kesalahan")
+      .replace(/异常/g, "tidak normal")
+      .replace(/拒绝/g, "ditolak")
+      .replace(/无法/g, "tidak bisa")
+      .replace(/失效/g, "kedaluwarsa")
+      .replace(/登录/g, "login")
+      .replace(/会话/g, "sesi")
+      .replace(/网络/g, "jaringan")
+      .replace(/代理/g, "proxy")
+      .replace(/请检查/g, "periksa")
+      .replace(/[\u3400-\u9fff]+/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .replace(/\s+([:：,.])/g, "$1")
+      .trim();
+    return cleaned && cleaned !== trimmed
+      ? `Terjadi kendala: ${cleaned}`
+      : `Terjadi kendala: ${trimmed}`;
   }
   return source;
 }
