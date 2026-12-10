@@ -51,6 +51,27 @@ localStorage.setItem = (key: string, value: string) => {
 // password, hanya dikirim ke server untuk dekripsi, tidak disimpan).
 // Tombol melayang di kanan bawah; file cadangan berisi cookie login,
 // hanya terunduh/terunggah di balik gerbang kata sandi server.
+// Layout layar sempit (web saja): platform web memakai shell desktop,
+// di HP kolom daftar terjepit sampai baris chat tidak terbaca dan tombol
+// Cadangan/Pulihkan menutupi composer. Kecilkan rail+daftar dan pindah
+// tombol melayang ke bawah header agar klik/scroll/composer bebas.
+try {
+  const nazNarrowCss = document.createElement("style");
+  nazNarrowCss.textContent = `@media (max-width:760px){
+    .desktop-shell.wx-desktop .wx-rail{width:52px!important;flex:0 0 52px!important}
+    .desktop-shell.wx-desktop .wx-middle-col{width:148px!important;flex:0 0 148px!important}
+    .desktop-shell.wx-desktop .wx-middle-col.is-collapsed{width:0!important;flex:0 0 0!important}
+    .desktop-shell.wx-desktop .wx-stage{min-width:0!important}
+    #naz-backup-ui{bottom:auto!important;top:56px!important;right:8px!important}
+  }
+  @media (max-width:560px){
+    .desktop-shell.wx-desktop .wx-rail{display:none!important}
+    .desktop-shell.wx-desktop .wx-middle-col{width:140px!important;flex:0 0 140px!important}
+    .desktop-shell.wx-desktop .wx-middle-col.is-collapsed{width:0!important;flex:0 0 0!important}
+  }`;
+  document.head.append(nazNarrowCss);
+} catch { /* CSS sempit opsional */ }
+
 try {
   const nazBackupUi = () => {
     if (document.getElementById("naz-backup-ui")) return;

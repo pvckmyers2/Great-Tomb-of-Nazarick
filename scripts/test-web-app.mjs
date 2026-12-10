@@ -126,5 +126,15 @@ try {
     "ekspor web membawa cookie lengkap Titus (round-trip)");
   const r3 = await restore(exported);
   assert(r3.result.masuk === 0, "round-trip ekspor web -> pulihkan: tidak ada yang masuk dobel");
+  // Navigasi ruang chat: klik akun membuka chat akun (grup aktif lepas),
+  // klik grup kembali ke grup (akun aktif lepas). Regresi gejala
+  // 2026-12-10: snapshot selalu membawa activeGroupId sehingga klik
+  // akun tidak pernah masuk chat.
+  const navAcc = await invoke("switch_account", { providerId: "muse", uuid: "web-albedo" });
+  assert(navAcc.activeAccount?.uuid === "web-albedo" && navAcc.activeGroupId === null,
+    "klik akun: akun aktif tercatat, grup aktif lepas");
+  const navGrp = await invoke("select_group_chat", { groupId: "dewan-nazarick" });
+  assert(navGrp.activeGroupId === "dewan-nazarick" && navGrp.activeAccount === null,
+    "klik grup: grup aktif tercatat, akun aktif lepas");
   console.log("test-web-app: semua lolos");
 } finally { srv.kill(); sb.close(); }

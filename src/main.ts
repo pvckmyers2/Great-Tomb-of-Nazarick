@@ -12403,6 +12403,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   const openAccountSession = async (targetPid: ProviderId, uuid: string) => {
     if (modal.kind !== "none" || state.conflicts.length > 0) return;
+    // Klik akun selalu masuk view akun; snapshot server web kini juga
+    // mencatat akun aktif dan melepas grup aktif.
+    viewMode = "provider";
     clearUnreadForTarget(unreadKeyForAccount(targetPid, uuid));
     directTopicsOpen = false;
     if (
@@ -13125,8 +13128,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const gid = row.dataset.selectGroupId;
       if (!gid) return;
       clearUnreadForTarget(unreadKeyForGroup(gid));
+      // Klik grup selalu masuk view grup (web desktop pun), bukan hanya
+      // mobile; kalau tidak, klik terasa tidak bereaksi.
+      viewMode = "groups";
       if (isMobilePlatform(state.platform)) {
-        viewMode = "groups";
         mobileQuickMenuOpen = false;
       }
       mobileGroupListOpen = false;

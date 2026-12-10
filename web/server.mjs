@@ -45,6 +45,7 @@ function seedState() {
   const now = Date.now();
   return {
     activeGroupId: "dewan-nazarick",
+    activeAccount: null,
     workflowMode: "parallel",
     // Utas tetap terverifikasi (Titus); anggota lain terikat dari
     // threadUrl balasan protocol pertamanya.
@@ -110,6 +111,12 @@ state.chainJobs ||= [];
 state.clientState ||= {};
 state.accountMeta ||= {}; // uuid -> {name,email,proxyUrl,hasMetaCookies}
 state.extraAccounts ||= []; // akun hasil Pulihkan di luar 10 anggota tetap
+state.activeAccount ||= null;
+// Grup dan akun aktif saling eksklusif: snapshot lama selalu membawa
+// activeGroupId sehingga frontend mengunci viewMode ke grup dan klik
+// akun tidak pernah membuka chat akun.
+if (state.activeAccount) state.activeGroupId = null;
+else state.activeGroupId ||= "dewan-nazarick";
 let persistChain = Promise.resolve();
 function save() {
   // Checkpoint ditangkap saat save() dipanggil; penulisan diantre agar
@@ -146,7 +153,7 @@ function snapshot(notice = null) {
       authState: cookies[uuid] ? "authenticated" : "logged_out",
       cookieExpiresAtMs: null, cookieSessionOnly: false, lightweightChat: true,
     })),
-    selectedProviderId: "muse", activeAccount: null, switchingAccount: null,
+    selectedProviderId: "muse", activeAccount: state.activeAccount || null, switchingAccount: null,
     warmAccounts: [], lastCommitted: null, pendingCleanup: [], conflicts: [],
     notice: notice ?? storageWarning, modalActive: false,
     settings: { minimizeToTray: false, globalShortcut: "", autoApprove: false, isolateSameProxyKeepAlive: false, silentSyncIntervalMins: 0, enableProtocolTransport: true, uiZoomPercent: 100 },
@@ -529,8 +536,23 @@ function maamToBackup(payload) {
 async function handleInvoke(cmd, args = {}) {
   switch (cmd) {
     case "get_manager_state": return snapshot();
-    case "select_group_chat": state.activeGroupId = args.groupId || "dewan-nazarick"; save(); return snapshot();
-    case "select_provider": case "switch_account": case "set_modal_active":
+    case "select_group_chat":
+      state.activeGroupId = args.groupId || "dewan-nazarick";
+      state.activeAccount = null;
+      save(); return snapshot();
+    case "switch_account":
+      // Klik akun harus benar-benar membuka chat akun: catat akun aktif
+      // dan lepas grup aktif, kalau tidak frontend tetap di view grup.
+      if (args.uuid) {
+        state.activeAccount = { providerId: args.providerId || "muse", uuid: args.uuid };
+        state.activeGroupId = null;
+        save();
+      }
+      return snapshot();
+    case "select_provider":
+      state.activeGroupId = null;
+      save(); return snapshot();
+    case "set_modal_active":
     case "window_control": case "open_external_url": return snapshot();
     case "update_group_workflow":
       if (args.workflowMode) state.workflowMode = args.workflowMode;
