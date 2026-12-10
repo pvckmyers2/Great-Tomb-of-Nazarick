@@ -10014,7 +10014,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
               const errHtml =
                 msg.status === "error" || msg.status === "needs_auth"
                   ? `<div class="group-error-box">
-                      ${msg.error ? `<span>${escapeHtml(tBackend(msg.error))}</span>` : ""}
+                      ${msg.error ? `<span>${escapeHtml(msg.error ? tBackend(msg.error) : "Giliran gagal tanpa alasan tercatat dari protocol direct.")}</span>` : ""}
                       <div class="direct-error-inline-actions">
                         <button class="btn mini-test-btn" data-direct-retry-msg-id="${escapeHtml(msg.id)}" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("重试")}</button>
                         ${cfg.canSwitchWebView ? `<button class="btn mini-test-btn direct-switch-webview-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("切回网页端处理")}</button>` : ""}
@@ -11566,7 +11566,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                       : msg.status === "needs_auth"
                         ? `<span class="group-status-pill warn">${tHtml("需重新登录")}</span>`
                         : msg.status === "error"
-                          ? `<span class="group-status-pill err">${tHtml("发送受阻")}</span>`
+                          ? `<span class="group-status-pill err">${escapeHtml("Gagal")}</span>`
                           : "";
             const stagePill = msg.stageLabel
               ? `<span class="group-stage-pill">${escapeHtml(t(msg.stageLabel))}</span>`
@@ -11664,10 +11664,10 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                     </div>
                   </div>
                 `
-                : msg.status === "error" && msg.error
+                : msg.status === "error"
                   ? `
                     <div class="group-error-box">
-                      <span>${escapeHtml(tBackend(msg.error))}</span>
+                      <span>${escapeHtml(msg.error ? tBackend(msg.error) : "Giliran gagal tanpa alasan tercatat dari protocol direct.")}</span>
                       <div class="group-error-ops">
                         <button class="mini-btn primary-text" data-retry-msg-id="${escapeHtml(msg.id)}" type="button">${tHtml("重试")}</button>
                         ${canSyncReply ? `<button class="mini-btn" data-sync-msg-id="${escapeHtml(msg.id)}" type="button" ${isSyncing ? "disabled" : ""}>${isSyncing ? t("同步中…") : t("同步回复")}</button>` : ""}

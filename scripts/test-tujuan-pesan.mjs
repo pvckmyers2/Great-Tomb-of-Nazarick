@@ -7,6 +7,7 @@ import assert from "node:assert";
 const sm = readFileSync(new URL("../src-tauri/src/session_manager.rs", import.meta.url), "utf8");
 const pm = readFileSync(new URL("../src-tauri/src/protocol_muse.rs", import.meta.url), "utf8");
 const st = readFileSync(new URL("../src-tauri/src/storage.rs", import.meta.url), "utf8");
+const mainTs = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
 const sa = readFileSync(new URL("../src-tauri/src/site_adapters.rs", import.meta.url), "utf8");
 
 // Binding menyimpan judul utas tetap (mis. "Titus — Dewan Nazarick").
@@ -46,5 +47,15 @@ assert(sm.includes("naz_is_main_chat_binding"), "penolakan binding chat utama ti
 assert(sm.includes("binding utas menunjuk chat utama"), "gagal terlihat binding chat utama tidak ada");
 assert(sm.includes("Koreksi binding tersimpan ke utas resmi sebelum prompt dikirim"),
   "koreksi binding sebelum kirim tidak ada");
+
+// Uji ulang 10:20/10:21 gagal Terblokir + Lihat membuka main chat:
+// utas resmi dikunci UUID slot Titus (bukan alias saja), switch_account
+// menitipkan URL utas ke pending_open_urls, dan alasan gagal terlihat.
+assert(sm.includes("71705005-0000-4000-8000-000000000005"), "kunci UUID slot Titus tidak ada");
+assert(sm.includes("naz_official_member_thread_for_key(Some(member_key)"), "protocol tidak memakai kunci UUID");
+assert(sm.includes("pending_open_urls.insert(key.clone(), url)"), "Lihat tidak membuka utas tetap");
+assert(pm.includes("Protocol direct Muse selesai tanpa balasan"), "alasan protocol kosong tidak terlihat");
+assert(mainTs.includes('escapeHtml("Gagal")'), "pill error masih generik Terblokir");
+assert(mainTs.includes("Giliran gagal tanpa alasan tercatat"), "kotak alasan error tidak selalu tampil");
 
 console.log("test-tujuan-pesan: OK");

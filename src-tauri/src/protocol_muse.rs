@@ -4531,7 +4531,7 @@ async fn stream_muse_reply(
       "[muse-stream] exit reason=fallback_empty elapsed={}s",
       started_at.elapsed().as_secs()
     );
-    ProtocolOutcome::FallbackWebView("Muse Noise 暂未收到完整回复，切换 WebView 兜底".to_string())
+    ProtocolOutcome::FallbackWebView("Protocol direct Muse selesai tanpa balasan (stream berakhir kosong); prompt tidak terkonfirmasi mendarat di utas tujuan.".to_string())
   }
 }
 

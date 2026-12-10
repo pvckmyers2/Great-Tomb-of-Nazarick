@@ -7777,6 +7777,7 @@ impl SessionManager {
     let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
     let next_seq = self.current_seq.fetch_add(1, Ordering::SeqCst) + 1;
 
+
     #[cfg(desktop)]
     let warm_restore = {
       let mut locked = self.inner.lock().await;
@@ -20745,6 +20746,28 @@ impl SessionManager {
 
     let next_seq = self.current_seq.fetch_add(1, Ordering::SeqCst) + 1;
 
+    // Tombol "Lihat" (switch_account) wajib membuka utas tetap anggota,
+    // bukan entry/main chat: titipkan URL utas resmi/tersimpan sebagai
+    // pending_open_urls yang dikonsumsi open_mobile_session/desktop.
+    if key.provider_id.is_muse() {
+      let mut locked = self.inner.lock().await;
+      let alias = Self::resolve_member_alias_locked(&locked, &key).unwrap_or_default();
+      let target = Self::naz_official_member_thread_for_key(Some(&key), &alias)
+        .map(|(u, _)| u.to_string())
+        .or_else(|| {
+          locked
+            .store
+            .group_chats
+            .iter()
+            .flat_map(|g| g.thread_bindings.iter())
+            .find(|tb| tb.member == key && !Self::naz_is_main_chat_binding(&key, &tb.thread_url))
+            .map(|tb| tb.thread_url.clone())
+        });
+      if let Some(url) = target {
+        locked.pending_open_urls.insert(key.clone(), url);
+      }
+    }
+
     let (needs_cue_probe, needs_lw_probe, should_resume_pull) = {
       let locked = self.inner.lock().await;
       if !locked.conflicts.is_empty()
@@ -27317,7 +27340,20 @@ impl SessionManager {
   // karena di mobile tidak ada navigasi WebView: prompt protocol tanpa
   // chat_id jatuh ke chat utama akun itu.
   fn naz_official_member_thread(alias: &str) -> Option<(&'static str, &'static str)> {
-    if alias.to_ascii_lowercase().contains("titus") {
+    Self::naz_official_member_thread_for_key(None, alias)
+  }
+
+  // Kunci utas resmi ke UUID slot tetap Titus, bukan hanya alias: alias akun
+  // bisa tertimpa nama profil saat login, sehingga penunjuk utas kembali
+  // kosong/main chat dan protocol direct tidak memakai kunci utas sama sekali.
+  fn naz_official_member_thread_for_key(
+    member_key: Option<&AccountKey>,
+    alias: &str,
+  ) -> Option<(&'static str, &'static str)> {
+    let is_titus_slot = member_key.is_some_and(|k| {
+      k.provider_id.is_muse() && k.uuid == "71705005-0000-4000-8000-000000000005"
+    });
+    if is_titus_slot || alias.to_ascii_lowercase().contains("titus") {
       Some((
         "https://muse.ai/c/00b76c1a-e7a3-4240-9dd1-14743e3b5c69",
         "Titus — Dewan Nazarick",
@@ -27383,7 +27419,7 @@ impl SessionManager {
       Self::resolve_member_alias_locked(&locked, member_key).unwrap_or_default()
     };
     let bound = if member_key.provider_id.is_muse() {
-      Self::naz_official_member_thread(&alias)
+      Self::naz_official_member_thread_for_key(Some(member_key), &alias)
         .map(|(u, t)| (u.to_string(), t.to_string()))
         .or(bound)
     } else {
@@ -27518,7 +27554,7 @@ impl SessionManager {
         return;
       }
       let alias = Self::resolve_member_alias_locked(&locked, member_key).unwrap_or_default();
-      let official = Self::naz_official_member_thread(&alias);
+      let official = Self::naz_official_member_thread_for_key(Some(member_key), &alias);
       let Some(g) = locked
         .store
         .group_chats
@@ -29278,7 +29314,7 @@ impl SessionManager {
       let proxy = Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten();
       let group_opt = locked.store.group_chats.iter().find(|g| g.id == group_id);
       let official = if member_key.provider_id.is_muse() {
-        Self::naz_official_member_thread(&acc.alias)
+        Self::naz_official_member_thread_for_key(Some(member_key), &acc.alias)
       } else {
         None
       };
