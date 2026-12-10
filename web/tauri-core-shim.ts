@@ -44,3 +44,49 @@ localStorage.setItem = (key: string, value: string) => {
     nazPending.clear();
   }, 800);
 };
+
+// --- Cadangan & Pulihkan (web saja) ---
+// Format sama dengan app Android: nazarick-backup v1. Tombol melayang di
+// kanan bawah; file cadangan berisi cookie login, hanya terunduh/terunggah
+// di balik gerbang kata sandi server.
+try {
+  const nazBackupUi = () => {
+    if (document.getElementById("naz-backup-ui")) return;
+    const box = document.createElement("div");
+    box.id = "naz-backup-ui";
+    box.style.cssText = "position:fixed;right:10px;bottom:86px;z-index:9999;display:flex;gap:6px;font-family:Georgia,serif";
+    const mk = (label: string) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.style.cssText = "background:#2A1A3A;color:#D4AF37;border:1px solid #C9A227;border-radius:8px;padding:7px 10px;cursor:pointer;font-size:12px";
+      return b;
+    };
+    const note = document.createElement("div");
+    note.style.cssText = "position:fixed;right:10px;bottom:126px;z-index:9999;max-width:82vw;background:#17142a;color:#F5F1E6;border:1px solid #C9A227;border-radius:8px;padding:9px 11px;font-size:13px;display:none";
+    const show = (msg: string) => { note.textContent = msg; note.style.display = "block"; setTimeout(() => { note.style.display = "none"; }, 12000); };
+    const btnBackup = mk("Cadangan");
+    btnBackup.title = "Unduh file cadangan akun + cookie (format sama dengan app Android)";
+    btnBackup.onclick = () => { window.location.href = "/api/backup"; };
+    const btnRestore = mk("Pulihkan");
+    btnRestore.title = "Pulihkan file cadangan dari app Android";
+    const file = document.createElement("input");
+    file.type = "file"; file.accept = ".json,application/json"; file.style.display = "none";
+    btnRestore.onclick = () => file.click();
+    file.onchange = async () => {
+      const f = file.files?.[0]; file.value = "";
+      if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        const res = await fetch("/api/restore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+        const out = await res.json();
+        if (!out.ok) throw new Error(out.error || "Pulihkan gagal.");
+        const r = out.result;
+        show(`Pulihkan selesai: ${r.masuk} akun masuk, ${r.dilewati} dilewati, ${r.perluLogin} masih perlu login.`);
+      } catch (e) { show("Pulihkan gagal: " + String((e as Error)?.message || e)); }
+    };
+    box.append(btnBackup, btnRestore, file);
+    document.body.append(box, note);
+  };
+  if (document.body) nazBackupUi();
+  else document.addEventListener("DOMContentLoaded", nazBackupUi);
+} catch { /* UI cadangan opsional */ }

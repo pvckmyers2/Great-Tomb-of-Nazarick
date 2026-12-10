@@ -54,3 +54,12 @@ cargo build --release --manifest-path web/protocol-bridge/Cargo.toml
 NAZARICK_WEB_PASSWORD=<kata-sandi> PORT=8787 node web/server.mjs
 # buka http://localhost:8787
 ```
+
+## Cadangan & Pulihkan
+Tombol **Cadangan** dan **Pulihkan** di kanan bawah web app memakai format
+yang sama dengan app Android (`nazarick-backup` versi 1). Ekspor Cadangan
+dari app Android, lalu Pulihkan file itu di web: akun dibuat/diisi cookie
+sesi servernya sampai aktif tanpa login manual. Akun nama+email sama
+dilewati, cookie kosong ditandai perlu login, dan hasilnya dilaporkan
+(berapa masuk, dilewati, perlu login). File cadangan berisi cookie login —
+simpan baik-baik, jangan dibagikan.

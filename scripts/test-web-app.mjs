@@ -88,5 +88,43 @@ try {
     "resume setelah restart: terputus terlihat + Albedo menutup vonis");
   assert(done.filter((x) => x.senderName === "Demiurge" && x.content.includes("terputus")).length === 1, "tidak ada giliran dobel");
   assert(!JSON.stringify(done).includes("mock-rahasia"), "cookie anggota tidak bocor ke snapshot");
+
+  // --- Cadangan & Pulihkan format Android (nazarick-backup v1) ---
+  assert((await fetch(base + "/api/backup")).status === 401, "cadangan tanpa login harus 401");
+  const backupAndroid = {
+    app: "nazarick-backup", version: 1, exportedAt: Date.now(),
+    accounts: [
+      { name: "Demiurge", email: "demiurge@uji", proxyUrl: "", hasMetaCookies: true,
+        cookies: [{ name: "sesi", value: "dari-android", domain: ".muse.ai", hostOnly: false, path: "/", secure: true, httpOnly: true }] },
+      { name: "Titus Annaeus Secundus", email: "titus@uji", proxyUrl: "", hasMetaCookies: true,
+        cookies: [{ name: "sesi", value: "titus-rahasia", domain: ".muse.ai", hostOnly: false, path: "/", secure: true, httpOnly: true, expirationDate: Math.floor(Date.now()/1000) + 86400 }] },
+      { name: "CZ", email: "cz@uji", proxyUrl: "", hasMetaCookies: false, cookies: [] },
+      { name: "Akun Uji Baru", email: "baru@uji", proxyUrl: "http://proxy-uji:8080", hasMetaCookies: true,
+        cookies: [{ name: "sesi", value: "baru-rahasia", domain: ".muse.ai", path: "/", secure: true, httpOnly: true }] },
+    ],
+  };
+  const restore = async (data) => (await (await fetch(base + "/api/restore", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(data) })).json());
+  const r1 = await restore(backupAndroid);
+  assert(r1.ok && r1.result.masuk === 2 && r1.result.dilewati === 1 && r1.result.perluLogin === 1,
+    "pulihkan: Titus+baru masuk, Demiurge dilewati (sudah ber-cookie), CZ perlu login: " + JSON.stringify(r1));
+  const snap2 = await invoke("get_manager_state");
+  const titus = snap2.accounts.find((a) => a.alias === "Titus Annaeus Secundus");
+  assert(titus.authState === "authenticated", "status Titus aktif sesudah pulihkan tanpa login manual");
+  assert(snap2.accounts.filter((a) => a.alias === "Akun Uji Baru").length === 1, "akun baru hasil pulihkan tampil");
+  assert(!JSON.stringify(snap2).includes("titus-rahasia"), "cookie hasil pulihkan tidak bocor ke snapshot");
+  const r2 = await restore(backupAndroid);
+  assert(r2.result.masuk === 0 && r2.result.dilewati === 3 && r2.result.perluLogin === 1,
+    "pulihkan ulang tidak dobel: " + JSON.stringify(r2.result));
+  const snap3 = await invoke("get_manager_state");
+  assert(snap3.accounts.filter((a) => a.alias === "Akun Uji Baru").length === 1, "tidak ada akun dobel sesudah pulihkan ulang");
+  const exported = await (await fetch(base + "/api/backup", { headers: { cookie } })).json();
+  assert(exported.app === "nazarick-backup" && exported.version === 1 && typeof exported.exportedAt === "number",
+    "ekspor web format nazarick-backup v1");
+  const expTitus = exported.accounts.find((a) => a.name === "Titus Annaeus Secundus");
+  assert(expTitus.email === "titus@uji" && expTitus.hasMetaCookies === true
+    && expTitus.cookies.some((c) => c.name === "sesi" && c.value === "titus-rahasia"),
+    "ekspor web membawa cookie lengkap Titus (round-trip)");
+  const r3 = await restore(exported);
+  assert(r3.result.masuk === 0, "round-trip ekspor web -> pulihkan: tidak ada yang masuk dobel");
   console.log("test-web-app: semua lolos");
 } finally { srv.kill(); sb.close(); }

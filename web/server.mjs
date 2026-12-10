@@ -92,25 +92,30 @@ async function loadStore() {
   if (!useSupabase) {
     return {
       state: existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : seedState(),
-      cookies: existsSync(COOKIE_FILE) ? JSON.parse(readFileSync(COOKIE_FILE, "utf8")) : {},
+      ...(() => { const raw = existsSync(COOKIE_FILE) ? JSON.parse(readFileSync(COOKIE_FILE, "utf8")) : {};
+        return raw.headers ? { cookies: raw.headers, cookieObjects: raw.objects || {} } : { cookies: raw, cookieObjects: {} }; })(),
     };
   }
   const res = await fetch(`${SUPABASE_URL}/rest/v1/nazarick_web_state?id=eq.main&select=payload`, { headers: sbHeaders });
   if (!res.ok) throw new Error(`Supabase load gagal (${res.status}): ${(await res.text()).slice(0, 200)}`);
   const rows = await res.json();
-  if (!rows.length) return { state: seedState(), cookies: {} };
-  return { state: rows[0].payload.state, cookies: decryptCookies(rows[0].payload.cookiesEncrypted) };
+  if (!rows.length) return { state: seedState(), cookies: {}, cookieObjects: {} };
+  const dec = decryptCookies(rows[0].payload.cookiesEncrypted);
+  return dec.headers ? { state: rows[0].payload.state, cookies: dec.headers, cookieObjects: dec.objects || {} }
+    : { state: rows[0].payload.state, cookies: dec, cookieObjects: {} };
 }
-let { state, cookies } = await loadStore();
+let { state, cookies, cookieObjects } = await loadStore();
 state.threadBindings ||= { "web-titus-annaeus-secundus": "https://muse.ai/thread/00b76c1a-e7a3-4240-9dd1-14743e3b5c69" };
 state.chainJobs ||= [];
 state.clientState ||= {};
+state.accountMeta ||= {}; // uuid -> {name,email,proxyUrl,hasMetaCookies}
+state.extraAccounts ||= []; // akun hasil Pulihkan di luar 10 anggota tetap
 let persistChain = Promise.resolve();
 function save() {
   // Checkpoint ditangkap saat save() dipanggil; penulisan diantre agar
   // tidak ada dua upsert bersamaan yang saling menimpa urutan.
-  const payload = { state: structuredClone(state), cookiesEncrypted: useSupabase ? encryptCookies(cookies) : null };
-  const cookiesClone = { ...cookies };
+  const payload = { state: structuredClone(state), cookiesEncrypted: useSupabase ? encryptCookies({ headers: cookies, objects: cookieObjects }) : null };
+  const cookiesClone = { headers: { ...cookies }, objects: structuredClone(cookieObjects) };
   persistChain = persistChain.then(async () => {
     if (useSupabase) {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/nazarick_web_state`, {
@@ -134,11 +139,11 @@ function snapshot(notice = null) {
   return {
     platform: "web",
     providers: [{ id: "muse", name: "Muse", shortName: "Muse", enabled: true, statusText: "Web", entryUrl: "https://muse.ai", homepageUrl: "https://muse.ai", callbackOrigins: [], verifiedMethods: [] }],
-    accounts: MEMBERS.map((alias, i) => ({
-      providerId: "muse", uuid: keyOf(alias).uuid, alias, createdAtMs: 0, autoAlias: false,
-      proxyUrl: null, timezone: "Asia/Jakarta", avatarUrl: null, quotaText: null,
+    accounts: [...MEMBERS.map((alias) => ({ alias, uuid: keyOf(alias).uuid })), ...(state.extraAccounts || [])].map(({ alias, uuid }) => ({
+      providerId: "muse", uuid, alias, email: state.accountMeta?.[uuid]?.email || "", createdAtMs: 0, autoAlias: false,
+      proxyUrl: state.accountMeta?.[uuid]?.proxyUrl || null, timezone: "Asia/Jakarta", avatarUrl: null, quotaText: null,
       quotaPercent: null, quotaDetail: null,
-      authState: cookies[keyOf(alias).uuid] ? "authenticated" : "logged_out",
+      authState: cookies[uuid] ? "authenticated" : "logged_out",
       cookieExpiresAtMs: null, cookieSessionOnly: false, lightweightChat: true,
     })),
     selectedProviderId: "muse", activeAccount: null, switchingAccount: null,
@@ -358,6 +363,101 @@ async function runJob(job) {
   }
 }
 
+
+// --- Cadangan & Pulihkan (format sama dengan app Android) ---
+// {app:"nazarick-backup",version:1,exportedAt:<ms>,accounts:[{name,email,
+// proxyUrl,hasMetaCookies,cookies:[cookie lengkap]}]}. Catatan verifikasi:
+// format ini tidak ditemukan di kode Android repo ini (cadangan bawaannya
+// .maam terenkripsi); format di atas diikuti persis sesuai arahan, dan
+// objek cookie mengikuti format_exported_cookies_json di platform.rs
+// (name,value,domain,hostOnly,path,secure,httpOnly,sameSite,expirationDate).
+function normalizeCookieObjects(input) {
+  const nowSecs = Math.floor(Date.now() / 1000);
+  const out = []; const seen = new Map();
+  const push = (o) => {
+    if (!o || typeof o.name !== "string" || typeof o.value !== "string" || !o.name.trim()) return;
+    const exp = Number(o.expirationDate ?? o.expires ?? o.expiry ?? 0);
+    if (exp && exp <= nowSecs) return; // cookie kedaluwarsa tidak dihitung aktif
+    const domain = typeof o.domain === "string" && o.domain ? o.domain : ".muse.ai";
+    const path = typeof o.path === "string" && o.path ? o.path : "/";
+    const item = { name: o.name, value: o.value, domain, hostOnly: o.hostOnly ?? o.host_only ?? !domain.startsWith("."), path, secure: o.secure ?? true, httpOnly: o.httpOnly ?? o.http_only ?? false };
+    const ss = o.sameSite ?? o.same_site; if (ss) item.sameSite = ss;
+    if (exp) item.expirationDate = exp;
+    const k = item.name + "|" + domain + "|" + path;
+    if (seen.has(k)) out[seen.get(k)] = item; else { seen.set(k, out.length); out.push(item); }
+  };
+  if (Array.isArray(input)) input.forEach(push);
+  else if (typeof input === "string") {
+    const raw = input.trim();
+    if (raw.startsWith("[") || raw.startsWith("{")) {
+      try { const v = JSON.parse(raw); (Array.isArray(v) ? v : v.cookies || []).forEach(push); } catch {}
+    } else {
+      for (const seg of raw.split(";")) {
+        const i = seg.indexOf("="); if (i <= 0) continue;
+        push({ name: seg.slice(0, i).trim(), value: seg.slice(i + 1).trim() });
+      }
+    }
+  }
+  return out;
+}
+const cookieHeaderOf = (objs) => objs.map((c) => `${c.name}=${c.value}`).join("; ");
+function allAccounts() {
+  return [...MEMBERS.map((alias) => ({ alias, uuid: keyOf(alias).uuid })), ...(state.extraAccounts || [])];
+}
+function buildBackup() {
+  return {
+    app: "nazarick-backup", version: 1, exportedAt: Date.now(),
+    accounts: allAccounts().map(({ alias, uuid }) => {
+      const meta = state.accountMeta[uuid] || {};
+      const objs = cookieObjects[uuid]?.length ? cookieObjects[uuid]
+        : cookies[uuid] ? normalizeCookieObjects(cookies[uuid]) : [];
+      return {
+        name: meta.name || alias, email: meta.email || "",
+        proxyUrl: meta.proxyUrl || "", hasMetaCookies: objs.length > 0,
+        cookies: objs,
+      };
+    }),
+  };
+}
+async function restoreBackup(data) {
+  if (!data || data.app !== "nazarick-backup" || !Array.isArray(data.accounts))
+    throw new Error('File bukan cadangan Nazarick (app harus "nazarick-backup" dengan accounts).');
+  let masuk = 0, dilewati = 0, perluLogin = 0;
+  const detail = { masuk: [], dilewati: [], perluLogin: [] };
+  for (const acc of data.accounts) {
+    const name = String(acc?.name || "").trim();
+    const email = String(acc?.email || "").trim();
+    if (!name) { dilewati++; continue; }
+    const objs = normalizeCookieObjects(acc.cookies);
+    // Cari akun sama: nama+email persis dulu, lalu nama anggota tetap.
+    let target = allAccounts().find(({ alias, uuid }) =>
+      (state.accountMeta[uuid]?.name || alias).toLowerCase() === name.toLowerCase()
+      && (state.accountMeta[uuid]?.email || "").toLowerCase() === email.toLowerCase());
+    if (!target) {
+      const byName = allAccounts().find(({ alias }) => alias.toLowerCase() === name.toLowerCase());
+      // Nama sama tapi email beda dan sudah ber-cookie: akun berbeda, buat baru.
+      const knownEmail = (state.accountMeta[byName?.uuid]?.email || "").toLowerCase();
+      if (byName && !(cookies[byName.uuid] && email && knownEmail && knownEmail !== email.toLowerCase())) target = byName;
+    }
+    if (!target) {
+      target = { alias: name, uuid: "web-restore-" + randomUUID().slice(0, 8) };
+      state.extraAccounts.push(target);
+    }
+    state.accountMeta[target.uuid] = {
+      name, email: email || state.accountMeta[target.uuid]?.email || "",
+      proxyUrl: String(acc.proxyUrl || state.accountMeta[target.uuid]?.proxyUrl || ""),
+      hasMetaCookies: objs.length > 0,
+    };
+    if (!objs.length) { perluLogin++; detail.perluLogin.push(name); continue; }
+    if (cookies[target.uuid]) { dilewati++; detail.dilewati.push(name); continue; }
+    cookies[target.uuid] = cookieHeaderOf(objs);
+    cookieObjects[target.uuid] = objs;
+    masuk++; detail.masuk.push(name);
+  }
+  await save(); pushSnapshot();
+  return { masuk, dilewati, perluLogin, detail };
+}
+
 async function handleInvoke(cmd, args = {}) {
   switch (cmd) {
     case "get_manager_state": return snapshot();
@@ -374,7 +474,7 @@ async function handleInvoke(cmd, args = {}) {
       const uuid = args.uuid || "";
       const raw = String(args.rawCookies || "").trim();
       if (!uuid || !raw) throw new Error("Cookie kosong.");
-      cookies[uuid] = raw; await save(); pushSnapshot();
+      const objs = normalizeCookieObjects(raw); cookies[uuid] = objs.length ? cookieHeaderOf(objs) : raw; if (objs.length) cookieObjects[uuid] = objs; await save(); pushSnapshot();
       return snapshot("Cookie anggota tersimpan di server.");
     }
     case "send_group_message": {
@@ -470,6 +570,22 @@ createServer(async (req, res) => {
   if (url.pathname === "/api/client-state" && req.method === "GET") {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify(state.clientState || {}));
+  }
+  if (url.pathname === "/api/backup" && req.method === "GET") {
+    // Berisi cookie login: hanya di balik gerbang kata sandi, tidak di-log.
+    res.writeHead(200, { "content-type": "application/json", "content-disposition": `attachment; filename="nazarick-backup-${new Date().toISOString().slice(0, 10)}.json"`, "cache-control": "no-store" });
+    return res.end(JSON.stringify(buildBackup(), null, 2));
+  }
+  if (url.pathname === "/api/restore" && req.method === "POST") {
+    try {
+      const data = JSON.parse(await readBody(req) || "{}");
+      const result = await restoreBackup(data);
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ ok: true, result }));
+    } catch (e) {
+      res.writeHead(400, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ ok: false, error: String(e?.message || e) }));
+    }
   }
   if (url.pathname === "/api/invoke" && req.method === "POST") {
     try {
