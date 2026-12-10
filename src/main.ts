@@ -8938,7 +8938,8 @@ function nazTaskDecisionSource(text: string): string | undefined {
 // TUGAS sumbernya catatan resmi Albedo (media bebas, Albedo yang menyusun),
 // app hanya menampilkan. Kalimat chat tidak diserok menjadi isi tugas:
 // kartu resmi wajib berlabel Tugas + Penanggung jawab + Tenggat + Sumber
-// keputusan yang isinya nyata. Kartu otomatis lama tanpa catatan resmi
+// keputusan yang isinya nyata, ATAU baris tegas satu baris resmi Albedo
+// "TUGAS: @nama — isi — tenggat". Kartu otomatis lama tanpa catatan resmi
 // disembunyikan dari daftar aktif; datanya tidak dihapus.
 type NazOfficialTaskCard = { entry: NazTaskEntry; assignee: string; content: string;
   deadline: string; decisionSource: string; evidence?: string; status: NazTaskStatus };
@@ -8975,6 +8976,16 @@ function nazOfficialTaskCards(it: NazTaskEntry): NazOfficialTaskCard[] {
         deadline, decisionSource, evidence, status: statusOf(statusRaw) });
     }
   };
+  // Baris tegas satu baris resmi Albedo: "TUGAS: @CZ — isi — hari ini".
+  // Hanya dari Albedo; baris yang sama dari anggota lain / chat bebas
+  // tidak menjadi kartu. Sumber keputusannya adalah baris resmi itu
+  // sendiri bila tidak ada sumber keputusan tertulis lain.
+  if (/albedo/i.test(`${it.createdBy ?? ""} ${it.confirmedBy ?? ""} ${it.source ?? ""}`)) {
+    for (const line of nazStrictTaskLines(it.text)) {
+      push(line.content, line.assignee, line.deadline,
+        real(it.decisionSource) ?? "Baris TUGAS resmi Albedo");
+    }
+  }
   // Catatan berlabel di teks (mis. file .md Albedo yang ditempel/dikirim).
   const field = (block: string, label: string) => block.match(
     new RegExp(`(?:^|\\n)\\s*(?:[-*•>]\\s*)?\\*{0,2}${label}\\*{0,2}\\s*[:\\-]\\s*\\*{0,2}\\s*([^\\n]+)`, "i"))?.[1];
@@ -9006,11 +9017,15 @@ function nazIsRealTaskEntry(it: NazTaskEntry): boolean {
 function nazTaskSummaryPoints(it: NazTaskEntry, card?: NazOfficialTaskCard): string[] {
   const official = card ?? nazOfficialTaskCards(it)[0];
   if (!official) return [];
+  const creator = nazStripMarkdown(it.createdBy ?? it.confirmedBy ?? "").trim()
+    || (/albedo/i.test(it.source ?? "") ? "Albedo" : "");
   return [
     `Tugas: ${official.content}`,
     `Penanggung jawab: ${official.assignee}`,
     `Tenggat: ${official.deadline}`,
     `Sumber keputusan: ${official.decisionSource}`,
+    ...(creator ? [`Dibuat oleh: ${creator}`] : []),
+    ...(it.createdAtMs > 0 ? [`Waktu dibuat: ${nazFormatArchiveDate(it.createdAtMs)}`] : []),
     ...(official.evidence ? [`Bukti: ${official.evidence}`] : []),
   ];
 }
@@ -9194,26 +9209,38 @@ function nazTryAutoCompleteTask(msg: GroupChatMessage, senderName: string): bool
 }
 function nazAutoTaskGroupMessages(groupId: string, groupName: string, messages: GroupChatMessage[], resolveName: (m: GroupChatMessage) => string): void {
   const seen = new Set(nazTaskSeenKeys());
+  const capturedKeys = new Set(nazTaskList().map((e) => e.msgKey).filter(Boolean));
   for (const msg of messages) {
     const msgKey = `${groupId}:${msg.id}`;
-    if (seen.has(msgKey)) continue;
     if (msg.status !== "done") continue;
     const senderName = msg.role === "user" ? "Salim-sama" : resolveName(msg);
     const text = msg.content.trim();
-    if (!text || /^(tes|test|lewat)\b/i.test(text)) { nazMarkTaskSeen(msgKey); continue; }
-    if (nazTryAutoCompleteTask(msg, senderName)) { nazMarkTaskSeen(msgKey); continue; }
     // App hanya menampilkan catatan resmi Albedo: pesan berlabel lengkap
-    // (Tugas/Penanggung jawab/Tenggat/Sumber keputusan) disimpan sebagai
-    // catatan; kalimat chat biasa tidak diserok menjadi isi tugas.
-    const isAlbedo = senderName.toLowerCase().includes("albedo");
-    if (isAlbedo) {
+    // (Tugas/Penanggung jawab/Tenggat/Sumber keputusan) atau baris tegas
+    // "TUGAS: @nama — isi — tenggat" disimpan sebagai catatan; kalimat
+    // chat biasa tidak diserok menjadi isi tugas.
+    const captureOfficialAlbedo = (): void => {
+      if (!senderName.toLowerCase().includes("albedo")) return;
       const probe: NazTaskEntry = { id: "probe", text, createdAtMs: msg.createdAtMs,
         source: `${groupName} • ${senderName}`, createdBy: senderName };
-      if (nazOfficialTaskCards(probe).length) {
-        nazAddTask(text, `${groupName} • ${senderName}`, msg.createdAtMs, msgKey, false,
-          { ...nazExtractTaskFields(text), createdBy: senderName, confirmedBy: senderName });
-      }
+      if (!nazOfficialTaskCards(probe).length) return;
+      const fields = nazExtractTaskFields(text);
+      if (!fields.decisionSource && nazStrictTaskLines(text).length)
+        fields.decisionSource = "Baris TUGAS resmi Albedo";
+      if (nazAddTask(text, `${groupName} • ${senderName}`, msg.createdAtMs, msgKey, false,
+        { ...fields, createdBy: senderName, confirmedBy: senderName })) capturedKeys.add(msgKey);
+    };
+    if (seen.has(msgKey)) {
+      // Pesan lama yang sudah ditandai terlihat tetapi belum tertangkap
+      // (mis. baris TUGAS resmi sebelum penangkapannya diperbaiki) hanya
+      // diperiksa ulang untuk catatan resmi Albedo; penyelesaian status
+      // dan chat bebas tidak dijalankan ulang.
+      if (!capturedKeys.has(msgKey) && text) captureOfficialAlbedo();
+      continue;
     }
+    if (!text || /^(tes|test|lewat)\b/i.test(text)) { nazMarkTaskSeen(msgKey); continue; }
+    if (nazTryAutoCompleteTask(msg, senderName)) { nazMarkTaskSeen(msgKey); continue; }
+    captureOfficialAlbedo();
     nazMarkTaskSeen(msgKey);
   }
 }

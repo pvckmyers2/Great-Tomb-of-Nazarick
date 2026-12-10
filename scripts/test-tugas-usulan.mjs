@@ -121,8 +121,10 @@ const summaryCode = [slice("function nazStripMarkdown", "// Penugasan eksplisit"
     "const push = (contentRaw, whoRaw, deadlineRaw, sourceRaw, evidenceRaw, statusRaw)")
   .replace(/const field = \(block: string, label: string\)/g, "const field = (block, label)");
 const { nazOfficialTaskCards, nazOfficialTaskList, nazTaskSummaryPoints, nazTaskStatus } = new Function(
-  "nazTaskNamesIn", `${summaryCode}; return { nazOfficialTaskCards, nazOfficialTaskList, nazTaskSummaryPoints, nazTaskStatus };`
-)((text) => ["Albedo", "Demiurge", "Yuri Alpha", "CZ", "Sebas Tian"].filter((n) => text.includes(n.split(" ")[0])));
+  "nazTaskNamesIn", "nazStrictTaskLines", "nazFormatArchiveDate",
+  `${summaryCode}; return { nazOfficialTaskCards, nazOfficialTaskList, nazTaskSummaryPoints, nazTaskStatus };`
+)((text) => ["Albedo", "Demiurge", "Yuri Alpha", "CZ", "Sebas Tian"].filter((n) => text.includes(n.split(" ")[0])),
+  nazStrictTaskLines, (ms) => new Date(ms).toISOString());
 // Kalimat chat Albedo (label Otomatis lama) bukan kartu resmi.
 assert.equal(nazOfficialTaskCards({ text: "> **Demiurge** periksa kartu TUGAS dan laporkan hasilnya.",
   source: "Dewan Nazarick • Albedo", auto: true }).length, 0, "kalimat chat tidak boleh jadi kartu");
@@ -135,7 +137,7 @@ assert.deepEqual(cards.map((c) => c.assignee), ["Demiurge", "CZ", "Sebas Tian"],
 const summary = nazTaskSummaryPoints(official, cards[0]);
 assert.deepEqual(summary, ["Tugas: Periksa kartu TUGAS di perangkat",
   "Penanggung jawab: Demiurge", "Tenggat: 10 Des 2026, 09.00 WIB",
-  "Sumber keputusan: Keputusan Salim-sama 10 Des 2026"]);
+  "Sumber keputusan: Keputusan Salim-sama 10 Des 2026", "Dibuat oleh: Albedo"]);
 assert(!summary.join(" ").includes("**") && !summary.join(" ").includes(">"),
   "sisa markdown tidak boleh tampil");
 assert.equal(nazOfficialTaskList([official, official]).length, 3, "kartu resmi sama tidak dobel");
@@ -144,6 +146,29 @@ assert.equal(nazOfficialTaskCards({ source: "Dewan Nazarick • Albedo", text:
   "Tugas: Periksa kartu\nPenanggung jawab: Demiurge\nTenggat: Belum tercatat\nSumber keputusan: Keputusan Salim-sama" }).length, 0);
 assert.equal(nazOfficialTaskCards({ source: "Dewan Nazarick • Albedo", text:
   "Tugas: Periksa kartu\nPenanggung jawab: Demiurge\nTenggat: besok" }).length, 0);
+// Baris tegas satu baris resmi Albedo (uji audit butir 5, 13:59 WIB)
+// menjadi kartu dengan pembuat dan waktu terbaca.
+const strictEntry = { source: "Dewan Nazarick • Albedo", createdBy: "Albedo",
+  createdAtMs: Date.UTC(2026, 11, 10, 6, 59),
+  text: "TUGAS: @CZ — periksa jejak pembuatan tugas ini untuk uji audit butir 5 — hari ini" };
+const strictCards = nazOfficialTaskCards(strictEntry);
+assert.equal(strictCards.length, 1, "baris TUGAS resmi Albedo harus jadi satu kartu");
+assert.equal(strictCards[0].assignee, "CZ");
+assert.equal(strictCards[0].content, "Periksa jejak pembuatan tugas ini untuk uji audit butir 5");
+assert.equal(strictCards[0].deadline, "hari ini");
+assert.equal(strictCards[0].decisionSource, "Baris TUGAS resmi Albedo");
+const strictSummary = nazTaskSummaryPoints(strictEntry, strictCards[0]);
+assert(strictSummary.includes("Dibuat oleh: Albedo"), "pembuat harus terbaca di kartu");
+assert(strictSummary.some((pt) => pt.startsWith("Waktu dibuat: ")), "waktu dibuat harus terbaca di kartu");
+// Baris tegas yang sama dari bukan Albedo / chat bebas bukan kartu.
+assert.equal(nazOfficialTaskCards({ ...strictEntry, source: "Dewan Nazarick • Demiurge",
+  createdBy: "Demiurge" }).length, 0, "baris TUGAS bukan Albedo tidak boleh jadi kartu");
+assert.equal(nazOfficialTaskCards({ source: "Dewan Nazarick • Albedo", createdBy: "Albedo",
+  text: "@CZ, tolong periksa jejak pembuatan tugas ini hari ini." }).length, 0,
+  "kalimat chat bebas Albedo tidak boleh diserok jadi kartu");
+// Pesan lama yang sudah seen tetapi belum tertangkap diperiksa ulang
+// hanya untuk catatan resmi Albedo.
+assert(src.includes("belum tertangkap"), "pemeriksaan ulang pesan seen belum tertangkap harus ada");
 // Bukan catatan Albedo: ditolak.
 assert.equal(nazOfficialTaskCards({ source: "Dewan Nazarick • Demiurge", text: official.text }).length, 0);
 // Selesai terverifikasi wajib bukti; tanpa bukti turun ke Menunggu bukti.
