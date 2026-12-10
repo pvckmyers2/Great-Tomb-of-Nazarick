@@ -10,3 +10,4 @@ create table if not exists public.nazarick_web_state (
 );
 alter table public.nazarick_web_state enable row level security;
 revoke all on public.nazarick_web_state from anon, authenticated;
+grant select, insert, update on public.nazarick_web_state to service_role;
