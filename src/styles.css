@@ -11927,3 +11927,45 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-pin-lock-msg{min-height:20px;font-size:14px;line-height:1.5;color:#f0b429;max-width:320px}
 .naz-pin-lock-msg.err{color:#f26d6d}
 .naz-pin-lock-back{align-self:flex-start;margin:-8px 0 4px;padding:8px 12px;font-size:14px;color:#d4af37;background:transparent;border:1px solid #3a3348;border-radius:999px;cursor:pointer}
+
+/* Ruang Dewan ala v3 (SPEK §3): panel sesi, gelembung seragam, + Tugas. */
+/* Panel sesi: kartu PANEL radius 12, bingkai warna mode; pil mode 11 tebal
+   teks gelap di atas warna mode; topik 13 gading satu baris; hitungan 13
+   emas tebal; chip anggota 12 pil (✓ hijau = sudah membalas, ○ oranye =
+   menunggu); baris sedang-menjawab 12 emas. */
+.naz-session-panel{background:#18151C;border:1px solid var(--naz-mode-color,#D4AF37);border-radius:12px;margin:10px 12px 0;overflow:hidden}
+.naz-session-head{display:flex;align-items:center;gap:8px;width:100%;background:none;border:none;padding:10px 12px;cursor:pointer;text-align:left}
+.naz-session-mode-pill{flex:none;font-size:11px;font-weight:700;color:#0B0B0E;background:var(--naz-mode-color,#D4AF37);border-radius:20px;padding:2px 8px;white-space:nowrap}
+.naz-session-topic{flex:1;min-width:0;font-size:13px;color:#F5F1E6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.naz-session-count{flex:none;font-size:13px;font-weight:700;color:#D4AF37;white-space:nowrap}
+.naz-session-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 10px}
+.naz-session-chip{font-size:12px;color:#F5F1E6;background:#0B0B0E;border:1px solid #E0A458;border-radius:20px;padding:3px 9px;white-space:nowrap}
+.naz-session-chip.done{border-color:#7FBF8E}
+.naz-session-answering{font-size:12px;color:#D4AF37;padding:0 12px 10px}
+/* Gelembung anggota SERAGAM gelap #1D1924 (menimpa warna per anggota):
+   nama emas 12 tebal, peran abu 12, avatar 36 bercincin emas. */
+.group-msg[class*="member-"] .group-bubble{background:#1D1924!important;color:#F5F1E6!important;border:1px solid #2A2535!important;border-radius:16px!important;box-shadow:none!important}
+.group-msg[class*="member-"] .group-bubble *{color:#F5F1E6!important}
+.group-msg[class*="member-"] .group-msg-name{color:#D4AF37!important;font-family:inherit!important;letter-spacing:0!important;text-transform:none!important}
+.group-msg .group-msg-role{color:#A0988A!important;font-size:12px;font-weight:600}
+.group-msg-avatar-btn .avatar{width:36px;height:36px;border:1px solid #D4AF37!important;background:#1D1924!important;color:#D4AF37!important}
+.group-msg-avatar-btn .avatar.has-photo{border:1px solid #D4AF37!important}
+/* Gelembung Salim-sama: cokelat-emas gelap #2A2110 berbingkai emas,
+   maks 78% lebar layar (bukan selebar layar). */
+.mobile-shell .group-msg.user{max-width:78%!important}
+.group-msg.user{max-width:78%}
+.group-bubble.user{background:#2A2110!important;color:#F5F1E6!important;border:1px solid #D4AF37!important;border-radius:16px!important;box-shadow:none!important}
+/* Tombol "+ Tugas" di composer Dewan ala v3: 11px, pil sekunder emas. */
+.naz-add-task-btn{flex:none;align-self:center;min-height:38px;padding:6px 10px;border-radius:999px;border:1px solid rgba(212,175,55,.65);background:#18151C;color:#D4AF37;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+.naz-add-task-btn:disabled{opacity:.5;cursor:default}
+/* Formulir "+ Tugas": dialog hitam-emas. */
+.naz-task-form-overlay{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(5,4,10,.72)}
+.naz-task-form-box{width:min(92vw,380px);border-radius:16px;border:1px solid rgba(212,175,55,.65);background:#18151C;color:#F5F1E6;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.55)}
+.naz-task-form-title{font-size:16px;font-weight:800;color:#D4AF37;margin-bottom:12px}
+.naz-task-form-label{display:block;font-size:13px;font-weight:700;color:#F5F1E6;margin-bottom:10px}
+.naz-task-form-input{display:block;width:100%;box-sizing:border-box;margin-top:4px;min-height:40px;padding:8px 10px;border-radius:10px;border:1px solid rgba(212,175,55,.55);background:#0B0B0E;color:#F5F1E6;font-size:14px}
+.naz-task-form-error{font-size:12.5px;color:#f26d6d;margin-bottom:8px}
+.naz-task-form-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:6px}
+.naz-task-form-cancel,.naz-task-form-ok{min-height:38px;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer}
+.naz-task-form-cancel{border:1px solid rgba(245,241,230,.4);background:transparent;color:#F5F1E6}
+.naz-task-form-ok{border:1px solid rgba(212,175,55,.8);background:#D4AF37;color:#0B0B0E}

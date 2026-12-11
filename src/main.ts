@@ -1124,6 +1124,9 @@ let nazAgendaOpen = false;
 try {
   nazAgendaOpen = localStorage.getItem(NAZ_AGENDA_OPEN_KEY) === "1";
 } catch {}
+// Panel sesi Ruang Dewan ala v3 (SPEK §3.1): pil mode + topik + hitungan
+// + chip anggota, baca saja. Default terbuka seperti contoh v3.
+let nazSessionPanelOpen = true;
 type DirectDraftAttachment = {
   name: string;
   mimeType: string;
@@ -3892,7 +3895,7 @@ function formatChatDividerTime(ms: number): string {
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const targetStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const diffDays = Math.round((todayStart - targetStart) / 86_400_000);
-  if (diffDays === 0) return timeStr;
+  if (diffDays === 0) return t("Hari ini {0}", timeStr);
   if (diffDays === 1) return t("昨天 {0}", timeStr);
   if (sameYear) return t("{0}月{1}日 {2}", d.getMonth() + 1, d.getDate(), timeStr);
   return t("{0}年{1}月{2}日 {3}", d.getFullYear(), d.getMonth() + 1, d.getDate(), timeStr);
@@ -4064,8 +4067,7 @@ function nazarickMemberClass(name: string): string {
   return NAZARICK_MEMBER_UI[name]?.cls ?? "";
 }
 function nazarickMemberTitle(name: string): string {
-  const title = NAZARICK_MEMBER_UI[name]?.title;
-  return title ? ` • ${title}` : "";
+  return NAZARICK_MEMBER_UI[name]?.title ?? "";
 }
 
 function resolveAccountAvatarUrl(
@@ -11419,6 +11421,63 @@ function nazAgendaPanelHtml(topics: NazAgendaTopic[]): string {
   `;
 }
 
+// Formulir "+ Tugas" ala v3 (keputusan Salim-sama 14:58 WIB): Salim-sama
+// membuat kartu Tugas resmi langsung dari composer Dewan — penanggung
+// jawab + isi + tenggat → kartu resmi (confirmedBy Salim-sama, sumber
+// "Tombol + Tugas") yang tampil di halaman Tugas tingkat Sedang Berjalan.
+// Sesuai keputusan 9 Des 21:47 WIB, kartu hanya dari tombol ini atau
+// perintah TUGAS resmi Salim/Albedo — bukan dari serokan chat.
+function nazOpenAddTaskForm(): void {
+  document.querySelector(".naz-task-form-overlay")?.remove();
+  const overlay = document.createElement("div");
+  overlay.className = "naz-task-form-overlay";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  const assignees = [...NAZ_TASK_MEMBERS, ...NAZ_TASK_MAIDS];
+  overlay.innerHTML = `
+    <div class="naz-task-form-box">
+      <div class="naz-task-form-title">+ Tugas baru</div>
+      <label class="naz-task-form-label">Penanggung jawab
+        <select id="naz-task-form-assignee" class="naz-task-form-input">${assignees.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join("")}</select>
+      </label>
+      <label class="naz-task-form-label">Isi tugas
+        <input id="naz-task-form-content" class="naz-task-form-input" type="text" placeholder="Tulis tugasnya…" />
+      </label>
+      <label class="naz-task-form-label">Tenggat
+        <input id="naz-task-form-deadline" class="naz-task-form-input" type="text" placeholder="mis. hari ini / 12 Des" />
+      </label>
+      <div class="naz-task-form-error" id="naz-task-form-error" hidden>Isi tugas dan tenggat wajib diisi.</div>
+      <div class="naz-task-form-actions">
+        <button class="naz-task-form-cancel" id="naz-task-form-cancel" type="button">Batal</button>
+        <button class="naz-task-form-ok" id="naz-task-form-ok" type="button">Buat tugas</button>
+      </div>
+    </div>`;
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+  overlay.querySelector("#naz-task-form-cancel")?.addEventListener("click", close);
+  overlay.querySelector("#naz-task-form-ok")?.addEventListener("click", () => {
+    const assignee = (overlay.querySelector("#naz-task-form-assignee") as HTMLSelectElement).value;
+    const content = (overlay.querySelector("#naz-task-form-content") as HTMLInputElement).value.trim();
+    const deadline = (overlay.querySelector("#naz-task-form-deadline") as HTMLInputElement).value.trim();
+    const errEl = overlay.querySelector("#naz-task-form-error") as HTMLElement;
+    if (!content || !deadline) { errEl.hidden = false; return; }
+    const ok = nazAddTask(`Tugas: ${content}`, "Tombol + Tugas (Salim-sama)", Date.now(), undefined, false, {
+      title: content, assignee, deadline,
+      decisionSource: "Tombol + Tugas (Salim-sama)",
+      createdBy: "Salim-sama", confirmedBy: "Salim-sama", status: "belum-mulai",
+    });
+    close();
+    if (ok) {
+      rerenderPreservingScroll();
+      showInlineNotice("Kartu Tugas dibuat — lihat di menu TUGAS");
+    } else {
+      showInlineNotice("Tugas yang sama sudah ada");
+    }
+  });
+  document.body.append(overlay);
+  (overlay.querySelector("#naz-task-form-content") as HTMLInputElement)?.focus();
+}
+
 function renderGroupRightStage(state: ManagerSnapshot): string {
   const activeGroup = state.activeGroupId
     ? state.groupChats.find((g) => g.id === state.activeGroupId)
@@ -11777,7 +11836,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 </button>
                 <div class="group-msg-col">
                   <div class="group-msg-head">
-                    <span class="group-msg-name">${escapeHtml(senderDisplayName.toUpperCase())}${nazarickMemberTitle(senderDisplayName)}</span><span class="group-msg-time">${escapeHtml(formatShortTime(msg.createdAtMs))}</span>
+                    <span class="group-msg-name">${escapeHtml(senderDisplayName)}</span>${nazarickMemberTitle(senderDisplayName) ? `<span class="group-msg-role">• ${escapeHtml(nazarickMemberTitle(senderDisplayName))}</span>` : ""}<span class="group-msg-time">${escapeHtml(formatShortTime(msg.createdAtMs))}</span>
                     ${meta ? `<span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>` : ""}
                     ${msg.autoRoutedChannel ? `<span class="group-auto-pill" title="${tHtml("由渠道按剩余额度自动选号")}">${tHtml("自动选号")}</span>` : ""}
                     ${stagePill}
@@ -11800,6 +11859,43 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
   // Agenda hanya di Ruang Dewan (bukan Pleiades): antrean topik sesi dari mesin.
   const isNazDewan = activeGroup.name === "Dewan Nazarick";
   const nazAgendaTopicsList = isNazDewan ? nazAgendaTopics(activeGroup) : [];
+  // Panel sesi ala v3 (SPEK §3.1), baca saja — semua angka diturunkan dari
+  // pesan grup yang sudah ada: pil mode (warna §8, label gambar: REVIEW
+  // bukan TINJAUAN), topik = pesan terakhir Salim-sama, hitungan = anggota
+  // yang sudah membalas pesan terakhir itu, chip ✓/○ per anggota, dan
+  // baris "sedang menjawab" bila ada yang masih membalas (tanpa penghitung
+  // detik — v1 tidak punya timer per detik di sini).
+  const nazModePil = (mode: GroupWorkflowMode): { label: string; color: string } =>
+    mode === "parallel" ? { label: "MODE PARALEL", color: "#5B9BD5" }
+      : mode === "review" ? { label: "MODE REVIEW", color: "#9B7EDE" }
+      : mode === "a2a_relay" ? { label: "MODE RELAY A2A", color: "#E0A458" }
+      : mode === "commander" ? { label: "MODE COMMANDER", color: "#D9534F" }
+      : { label: "MODE DISKUSI BEBAS", color: "#7FBF8E" };
+  const nazLastUserMsg = [...activeGroup.messages].reverse().find((m) => m.role === "user");
+  const nazLastUserIdx = nazLastUserMsg ? activeGroup.messages.lastIndexOf(nazLastUserMsg) : -1;
+  const nazRepliesAfter = nazLastUserIdx >= 0 ? activeGroup.messages.slice(nazLastUserIdx + 1) : [];
+  const nazRepliedKeys = new Set(nazRepliesAfter
+    .filter((m) => m.role !== "user" && m.content.trim() && m.sender)
+    .map((m) => `${m.sender!.providerId}:${m.sender!.uuid}`));
+  const nazMode = nazModePil(workflowMode);
+  const nazTopic = nazLastUserMsg
+    ? nazLastUserMsg.content.replace(/\s+/g, " ").trim().slice(0, 80)
+    : "Belum ada topik";
+  const nazDoneCount = memberEntries.filter((m) => nazRepliedKeys.has(`${m.key.providerId}:${m.key.uuid}`)).length;
+  const nazBusyNames = memberEntries.filter((m) => m.isBusy).map((m) => m.alias);
+  const nazSessionPanelHtml = `
+    <section class="naz-session-panel" style="--naz-mode-color:${nazMode.color}" aria-label="Panel sesi Dewan">
+      <button class="naz-session-head" id="naz-session-panel-toggle" type="button" aria-expanded="${nazSessionPanelOpen}">
+        <span class="naz-session-mode-pill">${escapeHtml(nazMode.label)}</span>
+        <span class="naz-session-topic">${escapeHtml(nazTopic)}</span>
+        <span class="naz-session-count">${nazDoneCount} / ${memberEntries.length} ${nazSessionPanelOpen ? "▴" : "▾"}</span>
+      </button>
+      ${nazSessionPanelOpen ? `<div class="naz-session-chips">${memberEntries.map((m) => {
+        const done = nazRepliedKeys.has(`${m.key.providerId}:${m.key.uuid}`);
+        return `<span class="naz-session-chip${done ? " done" : ""}">${done ? "✓" : "○"} ${escapeHtml(m.alias)}</span>`;
+      }).join("")}</div>` : ""}
+      ${nazBusyNames.length ? `<div class="naz-session-answering">● ${nazBusyNames.map(escapeHtml).join(", ")} sedang menjawab…</div>` : ""}
+    </section>`;
   const nazAgendaToggleHtml = isNazDewan
     ? `<button id="naz-agenda-toggle-btn" class="wx-toolbar-chip naz-agenda-toggle ${nazAgendaOpen ? "active" : ""}" type="button" title="Buka/tutup panel Agenda">Agenda${nazAgendaTopicsList.length ? ` (${nazAgendaTopicsList.length})` : ""} ${nazAgendaOpen ? "▴" : "▾"}</button>`
     : "";
@@ -11877,6 +11973,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <div class="naz-group-sub">● ${activeGroup.members.length} anggota</div></div>`}
         </div>
         <div class="wx-mob-group-right">
+          ${isNazDewan ? `<button class="naz-header-anggota-btn" data-mobile-tab="contacts" type="button" aria-label="Anggota Dewan">${ICON_CONTACTS}<span class="naz-header-anggota-count">${activeGroup.members.length}</span></button>` : ""}
           <button id="group-copy-all-btn" class="wx-hdr-btn icon-only" type="button" title="${tHtml("复制全部对话")}" aria-label="${tHtml("复制全部对话")}">${ICON_COPY}</button>
           <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
           <button id="mobile-group-tools-toggle-btn" class="wx-hdr-btn icon-only ${mobileGroupToolsOpen ? "active" : ""}" type="button" title="${tHtml("群成员与工具")}">${ICON_MORE_DOTS}</button>
@@ -11962,6 +12059,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           : ""
       }
       ${isNazDewan ? nazAgendaPanelHtml(nazAgendaTopicsList) : ""}
+      ${nazSessionPanelHtml}
       <div class="group-messages" data-chat-scroll-key="group:${escapeHtml(activeGroup.id)}">${msgsHtml}</div>
       <div class="group-composer ${!isMobile ? "wx-group-composer" : ""}">
         ${
@@ -12058,12 +12156,13 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <input id="group-file-input" type="file" multiple hidden />
           <div class="group-input-row">
             <button id="group-attach-btn" class="btn direct-attach-btn" type="button" title="${tHtml("添加图片、视频或文件（支持拖拽与粘贴，单次最多 3 个，单文件 ≤ 20MB）")}" ${groupSending ? "disabled" : ""}>+</button>
+            <button id="naz-add-task-btn" class="btn naz-add-task-btn" type="button" title="Buat kartu Tugas resmi" ${groupSending ? "disabled" : ""}>+ Tugas</button>
             <textarea
               id="group-chat-input"
               class="group-chat-input"
               rows="${isMobilePlatform(state.platform) ? 1 : 2}"
               maxlength="4000"
-              placeholder="${isMobilePlatform(state.platform) ? t("输入消息，@ 点名，/ 调出模板…") : t("输入消息，输入 @ 可点名成员，输入 / 可调出提示词模板（Enter 发送，Shift+Enter 换行）")}"
+              placeholder="Tulis perintah untuk Dewan…"
             >${escapeHtml(draftVal)}</textarea>
             <button id="group-send-btn" class="btn primary group-send-btn naz-send-icon" type="button" title="${escapeHtml(groupSending ? t("发送中…") : t("发送"))}" aria-label="${escapeHtml(groupSending ? t("发送中…") : t("发送"))}" ${groupSending ? "disabled" : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5M4 15h10a6 6 0 0 0 6-6V4"/></svg></button>
           </div>
@@ -13313,6 +13412,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   // Agenda (panen v3->v1 butir 3): buka/tutup panel antrean topik sesi di
   // Ruang Dewan; keadaan disimpan lokal agar bertahan ganti tampilan.
+  document.querySelector("#naz-session-panel-toggle")?.addEventListener("click", () => {
+    nazSessionPanelOpen = !nazSessionPanelOpen;
+    rerenderPreservingScroll();
+  });
+  document.querySelector("#naz-add-task-btn")?.addEventListener("click", () => {
+    nazOpenAddTaskForm();
+  });
   document.querySelector("#naz-agenda-toggle-btn")?.addEventListener("click", () => {
     nazAgendaOpen = !nazAgendaOpen;
     try {
