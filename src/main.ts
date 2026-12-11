@@ -1500,7 +1500,6 @@ let nazArchiveQuery = "";
 let nazTaskMemberFilter = "semua";
 let nazTaskMaidFilter = "semua";
 let nazTaskFilterOpen = false;
-let nazBoardRefreshing = false;
 let mobileMessagesQuery = "";
 let mobileGroupToolsOpen = false;
 const MOBILE_COLLAPSED_GROUPS_KEY = "maam.mobile.collapsedGroups";
@@ -8267,50 +8266,6 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 }
 
 
-function renderNazAlbedoBoard(state: ManagerSnapshot): string {
-  const groupByName = (name: string) => state.groupChats.find((g) => g.name === name);
-  const memberStatus = (key: AccountKey): { label: string; cls: string; online: boolean } => {
-    const meta = resolveMemberMeta(state, key);
-    if (!meta.acc) return { label: "Akun tidak ditemukan", cls: "offline", online: false };
-    if (meta.pageError) return { label: "Perlu perhatian", cls: "offline", online: false };
-    if (meta.acc.authState === "authenticated") return { label: "Online", cls: "online", online: true };
-    if (meta.acc.authState === "logged_out") return { label: "Sesi berakhir", cls: "offline", online: false };
-    return { label: "Belum terdeteksi", cls: "unknown", online: false };
-  };
-  const quotaText = (key: AccountKey): string => {
-    const meta = resolveMemberMeta(state, key);
-    const acc = meta.acc;
-    if (!acc || acc.authState !== "authenticated") return "";
-    const summary = buildSidebarQuotaSummary(acc, resolveAccountPresence(state, acc), resolveQuotaState(acc));
-    if (summary?.wideText) return summary.wideText;
-    if (acc.quotaText?.trim()) return tBackend(acc.quotaText.trim());
-    if (typeof acc.quotaPercent === "number") return `Terpakai ${Math.round(acc.quotaPercent)}%`;
-    return "";
-  };
-  const groupSection = (title: string, name: string): string => {
-    const group = groupByName(name);
-    if (!group) return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">belum ada</span></div></div>`;
-    const rows = group.members.map((key) => {
-      const meta = resolveMemberMeta(state, key);
-      const st = memberStatus(key);
-      const quota = quotaText(key);
-      return `<div class="naz-board-row"><span class="naz-board-dot ${st.cls}"></span><span class="naz-board-name">${escapeHtml(localizeAccountAlias(meta.alias))}</span><span class="naz-board-status ${st.cls}">${escapeHtml(st.label)}</span>${quota ? `<span class="naz-board-quota">${escapeHtml(quota)}</span>` : ""}</div>`;
-    }).join("");
-    const onlineCount = group.members.filter((key) => memberStatus(key).online).length;
-    return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">${onlineCount}/${group.members.length} online</span></div>${rows}</div>`;
-  };
-  return `
-    <section class="naz-board" aria-label="Papan Status Albedo">
-      <div class="naz-board-head">
-        <div class="naz-seal naz-seal-sm" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
-        <div class="naz-head-text"><div class="naz-board-title">PAPAN STATUS ALBEDO</div><div class="naz-page-sub">Koordinator Dewan • status dari data app ini</div></div>
-        <button class="naz-board-refresh-btn${nazBoardRefreshing ? " is-refreshing" : ""}" id="naz-board-refresh-btn" type="button" ${nazBoardRefreshing ? "disabled" : ""} aria-label="Refresh status" title="Refresh status">${ICON_REFRESH}<span>${nazBoardRefreshing ? "Mengecek…" : "Refresh"}</span></button>
-      </div>
-      ${groupSection("Dewan Nazarick", "Dewan Nazarick")}
-      ${groupSection("Pleiades", "Pleiades")}
-    </section>`;
-}
-
 function renderMobileContactsTab(state: ManagerSnapshot): string {
   const conflictsHtml = renderConflictsHtml(state);
   const query = mobileContactQuery.trim().toLowerCase();
@@ -8437,13 +8392,50 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
 
   const extSectionHtml = ""; // Nazarick khusus Muse: seksi API/CLI dibuang (butir 1).
 
+  // Kartu anggota ala v3 (SPEK §4) — satu kartu per akun: foto asli
+  // bercincin emas (atau inisial bila tidak ada foto), nama, peran dari
+  // peta anggota, status di kanan. Ketuk kartu = ganti akun aktif,
+  // mekanisme yang sama dengan baris akun (data-switch-uuid).
+  const allMemberAccs = enabledProviders.flatMap((p) =>
+    state.accounts.filter((a) => a.providerId === p.id));
+  const memberAccs = query
+    ? allMemberAccs.filter((a) => a.alias.toLowerCase().includes(query))
+    : allMemberAccs;
+  const pleiadesGroup = state.groupChats.find((g) => g.name === "Pleiades");
+  const inGroup = (g: (typeof state.groupChats)[number] | undefined, acc: AccountRecord) =>
+    Boolean(g?.members.some((m) => m.providerId === acc.providerId && m.uuid === acc.uuid));
+  const pleiadesSiaga = (pleiadesGroup?.members ?? []).filter((m) => {
+    const acc = state.accounts.find((a) => a.providerId === m.providerId && a.uuid === m.uuid);
+    return acc?.authState === "authenticated";
+  }).length;
+  const memberRole = (acc: AccountRecord): string => {
+    const known = Object.entries(NAZARICK_MEMBER_UI).find(
+      ([name]) => name.toLowerCase() === acc.alias.trim().toLowerCase())?.[1].title;
+    if (known) return known;
+    if (inGroup(pleiadesGroup, acc)) return "PLEIADES";
+    return "Anggota Dewan";
+  };
+  const memberStatus = (acc: AccountRecord): { label: string; cls: string } => {
+    if (findAccountPageError(state, acc)) return { label: "Nyangkut — dijeda", cls: "nyangkut" };
+    if (acc.authState === "authenticated") return { label: "Siap", cls: "siap" };
+    return { label: "Belum masuk", cls: "belum" };
+  };
+  const memberCardsHtml = memberAccs.map((acc) => {
+    const st = memberStatus(acc);
+    const photo = resolveAccountAvatarUrl(acc);
+    return `<div class="naz-member-card" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" role="button" tabindex="0">
+      <div class="naz-member-avatar">${photo
+        ? `<img class="naz-member-avatar-photo" src="${escapeHtml(photo)}" alt="" draggable="false" />`
+        : `<span class="naz-member-avatar-initials">${escapeHtml(computeAvatarText(acc))}</span>`}</div>
+      <div class="naz-member-main"><div class="naz-member-name">${escapeHtml(localizeAccountAlias(acc.alias))}</div><div class="naz-member-role">${escapeHtml(memberRole(acc))}</div></div>
+      <div class="naz-member-status naz-member-status-${st.cls}">● ${escapeHtml(st.label)}</div>
+    </div>`;
+  }).join("");
+
   return `
-    <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${tHtml("联系人")}</div>
-      <div class="mobile-im-header-actions">
-        <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
-      </div>
-      ${renderMobileQuickMenu(state)}
+    <div class="mobile-im-header wx-mob-header naz-page-header">
+      <button class="naz-header-back-btn" data-mobile-tab="messages" type="button" aria-label="Kembali ke Ruang">‹</button>
+      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-app-nazarick-emas.svg" alt="Nazarick" />
     </div>
     <div class="mobile-search-bar wx-mob-search-bar">
       <span class="mobile-search-icon">${ICON_SEARCH}</span>
@@ -8453,7 +8445,9 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
     ${conflictsHtml}
     <div class="mobile-im-scroll">
       <div class="qq-group-list">
-        ${query ? "" : renderNazAlbedoBoard(state)}
+        <div class="naz-member-title">ANGGOTA DEWAN</div>
+        <div class="naz-member-sub">${state.accounts.length} akun terikat · ${pleiadesSiaga} Pleiades siaga</div>
+        ${memberAccs.length ? memberCardsHtml : `<div class="naz-empty">Belum ada akun. Tambahkan anggota pertama di bawah.</div>`}
         ${groupsHtml}
         ${providerSectionsHtml}
         ${extSectionHtml ? "" : ""}
@@ -12462,39 +12456,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
-  document.querySelector<HTMLButtonElement>("#naz-board-refresh-btn")?.addEventListener("click", async () => {
-    if (nazBoardRefreshing || !snapshot) return;
-    nazBoardRefreshing = true;
-    rerenderPreservingScroll();
-    try {
-      const seen = new Set<string>();
-      const keys: AccountKey[] = [];
-      for (const group of snapshot.groupChats.filter((g) => g.name === "Dewan Nazarick" || g.name === "Pleiades")) {
-        for (const member of group.members) {
-          if (isExternalProviderId(member.providerId)) continue;
-          const key = baseMemberKey(member);
-          const id = `${key.providerId}:${key.uuid}`;
-          if (!seen.has(id)) { seen.add(id); keys.push(key); }
-        }
-      }
-      // Cek sesi satu per satu; refresh hanya mengecek status/kuota,
-      // tidak login ulang otomatis.
-      for (const key of keys) {
-        try {
-          snapshot = key.providerId === "cue"
-            ? await invoke<ManagerSnapshot>("refresh_cue_account_status", { uuid: key.uuid })
-            : await invoke<ManagerSnapshot>("reload_account", { providerId: key.providerId, uuid: key.uuid });
-        } catch {
-          // Satu akun gagal dicek tidak menghentikan akun berikutnya.
-        }
-        rerenderPreservingScroll();
-      }
-      showInlineNotice("Status anggota selesai dicek");
-    } finally {
-      nazBoardRefreshing = false;
-      rerenderPreservingScroll();
-    }
-  });
   document.querySelector("#naz-task-filter-toggle")?.addEventListener("click", () => {
     nazTaskFilterOpen = !nazTaskFilterOpen;
     rerenderPreservingScroll();
