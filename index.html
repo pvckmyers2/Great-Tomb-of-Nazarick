@@ -9,11 +9,12 @@
   <body>
     <div id="naz-splash" aria-hidden="true">
       <img src="/logos/dewan-nazarick-splash-emas.svg" alt="" />
+      <div>GREAT TOMB OF NAZARICK</div>
     </div>
     <style>
-      #naz-splash{position:fixed;inset:0;z-index:9999;background:#0B0B0E;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;pointer-events:none;animation:naz-splash-out 1.8s ease forwards}
-      #naz-splash img{width:min(88vw,430px);height:auto;max-height:72vh;object-fit:contain}
-      #naz-splash div{color:#D4AF37;font-family:Cinzel,Georgia,serif;letter-spacing:.28em;font-size:18px;text-indent:.28em}
+      #naz-splash{position:fixed;inset:0;z-index:9999;background:#0B0B0E;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;animation:naz-splash-out 1.8s ease forwards}
+      #naz-splash img{width:min(77vw,300px);height:auto;object-fit:contain}
+      #naz-splash div{color:#D4AF37;font-family:Cinzel,Georgia,serif;letter-spacing:.28em;font-size:12px;text-indent:.28em;margin-top:110px}
       @keyframes naz-splash-out{0%,62%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
     </style>
     <div id="app"></div>
