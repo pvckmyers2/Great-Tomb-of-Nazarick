@@ -11413,7 +11413,7 @@ body.wx-col-resizing * {
   --surface: var(--list-bg); --card-bg: var(--list-bg); --panel-bg: var(--stage-bg); --text: var(--text-main);
   --wx-bubble-user: #3a2a60; --wx-bubble-user-text: #f5f0e1; --wx-bubble-ai: #141021;
 }
-html, body, #app { background: radial-gradient(1200px 700px at 70% -10%, #2A1A3A 0%, #0B0B0E 55%); }
+html, body, #app { background: #0B0B0E; }
 h1, h2, h3, .wx-rail-brand, .group-msg-name, .modal-title, .stage-title, .wx-hdr-title, .mobile-title {
   font-family: Cinzel, "Playfair Display", Georgia, serif; letter-spacing: .04em;
 }
@@ -11463,10 +11463,20 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 
 /* === Mockup Dewan Nazarick (2026-12-09) === */
 :root{--naz-black:#0B0B0E;--naz-gold:#C9A227;--naz-gold2:#D4AF37;--naz-ivory:#F5F1E6;--naz-purple:#2A1A3A}
-.wx-mobile .mobile-bottom-nav{background:#12101c!important;border-top:1px solid rgba(201,162,39,.45)!important}
-.wx-mobile .mobile-nav-item{color:#b8b0a0!important;font-family:Cinzel,serif;letter-spacing:.08em}
-.wx-mobile .mobile-nav-item.active{color:var(--naz-gold2)!important;background:rgba(42,26,58,.65)!important;border-radius:14px}
-.wx-mobile .mobile-nav-label{font-size:11px!important}
+/* Menu bawah ala v3 (keputusan Salim-sama 14:58 WIB: tetap 5 item, gaya v3):
+   latar hitam, ikon outline 23px, label 11px tebal kapital, aktif = emas
+   + garis emas 34x3 di atas ikon; nonaktif abu. Tanpa latar ungu membulat. */
+.wx-mobile .mobile-bottom-nav{background:#0B0B0E!important;border-top:1px solid rgba(201,162,39,.45)!important}
+.wx-mobile .mobile-nav-item{color:#A0988A!important;font-family:inherit;letter-spacing:.08em;text-transform:uppercase}
+.wx-mobile .mobile-nav-item.active{color:var(--naz-gold2)!important;background:transparent!important;border-radius:0}
+.wx-mobile .mobile-nav-item.active .mobile-nav-line{background:var(--naz-gold2)}
+.wx-mobile .mobile-nav-label{font-size:11px!important;font-weight:700}
+.mobile-nav-line{display:block;width:34px;height:3px;border-radius:2px;background:transparent;margin:0 auto 5px}
+.mobile-nav-icon svg{width:23px;height:23px;display:block}
+.mobile-nav-icon{height:23px}
+.naz-header-anggota-btn{margin-left:auto;flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:0;background:none;border:none;color:var(--naz-gold2);cursor:pointer;padding:2px 4px}
+.naz-header-anggota-btn svg{width:24px;height:24px;display:block}
+.naz-header-anggota-count{font-size:11px;font-weight:700;color:var(--naz-gold2);line-height:1.2}
 .wx-chat-filter-pill.active,.wx-chat-filter-bar.is-mobile .wx-chat-filter-pill.active{background:linear-gradient(180deg,var(--naz-gold2),var(--naz-gold))!important;color:#1c1910!important;border-color:var(--naz-gold)!important;font-weight:700}
 .wx-brand-tag.group{background:rgba(201,162,39,.18)!important;color:var(--naz-gold2)!important}
 .me-cell-icon{color:var(--naz-gold2)!important}
@@ -11485,7 +11495,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg-head{display:flex;align-items:center;gap:8px}
 .group-send-btn{background:radial-gradient(circle at 35% 35%,#E6C87E,#C9A227)!important;color:#1c1910!important;border:none!important;border-radius:999px!important;font-weight:700}
 .group-composer textarea,.group-composer input{background:#17142a!important;color:var(--naz-ivory)!important;border:1px solid rgba(201,162,39,.35)!important;border-radius:999px!important}
-.naz-page-header{display:flex;align-items:center;gap:12px;background:#17142a!important;border-bottom:1px solid rgba(201,162,39,.4)}
+.naz-page-header{display:flex;align-items:center;gap:12px;background:#0B0B0E!important;border-bottom:1px solid rgba(201,162,39,.4)}
 .naz-page-title{font-family:Cinzel,serif;letter-spacing:.08em;color:var(--naz-ivory)}
 .naz-page-sub{color:#b8b0a0;font-size:12px}
 .naz-settings-btn{margin-left:auto;background:none;border:none;color:var(--naz-gold2);font-size:22px}
@@ -11786,10 +11796,27 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 
 /* Menu PROGRES (Salim-sama 2026-12-10 00:59 WIB): kartu per PR/proyek,
    sub-tugas per anggota + status, ringkasan selesai, tema emas/hitam */
-.wx-mobile .mobile-nav-label{font-size:10.5px!important;letter-spacing:.04em}
-.naz-progress-title{color:#D4AF37!important;letter-spacing:.1em}
-.naz-progress-item{display:block}
-.naz-progress-name{font-family:Cinzel,serif;font-size:17px;font-weight:700;letter-spacing:.05em;color:var(--naz-ivory);margin:2px 0 8px;word-break:break-word}
+/* Kartu PROGRES ala v3 (SPEK §6 + tangkapan layar Salim-sama):
+   kartu #1D1924 radius 18 tanpa bingkai, padding 18/16; judul 17 gading
+   tebal + persen emas 17 di kanan; tonggak lingkaran 26 per gerbang
+   (selesai = isi emas + ✓ gelap, belum = cincin emas 2px); label nama
+   depan anggota 10 abu di bawah titik; garis penghubung 3px emas bila
+   gerbang sebelumnya lolos, #3C3428 bila belum. */
+.naz-progress-card{display:block;background:#1D1924;border-radius:18px;border:none;padding:18px 16px;margin:0 0 8px}
+.naz-progress-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.naz-progress-card-name{font-size:17px;font-weight:700;color:var(--naz-ivory);line-height:1.3;word-break:break-word;flex:1;min-width:0}
+.naz-progress-pct{font-size:17px;color:#D4AF37;white-space:nowrap;flex:none}
+.naz-progress-milestones{display:flex;align-items:flex-start;padding-top:14px}
+.naz-progress-milestone{flex:none;width:56px;display:flex;flex-direction:column;align-items:center}
+.naz-progress-dot{width:26px;height:26px;border-radius:50%;background:#1D1924;border:2px solid #D4AF37;color:#D4AF37;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;box-sizing:border-box}
+.naz-progress-dot.done{background:#D4AF37;border-color:#D4AF37;color:#0B0B0E}
+.naz-progress-milestone-label{font-size:10px;color:#A0988A;text-align:center;width:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-top:3px}
+.naz-progress-connector{flex:1;min-width:6px;height:3px;background:#3C3428;margin-top:11px}
+.naz-progress-connector.done{background:#D4AF37}
+.naz-progress-counts{font-size:12px;color:#A0988A;margin-top:10px}
+.naz-progress-next{font-size:13px;color:#A0988A;margin-top:4px}
+.naz-progress-waiting{font-size:13px;color:#E0A03C;margin-top:4px}
+.naz-progress-foot{font-size:12px;color:#A0988A;margin:6px 0 4px}
 .naz-progress-bar{height:8px;border-radius:999px;background:rgba(11,11,14,.6);border:1px solid rgba(201,162,39,.45);overflow:hidden;margin:0 0 10px}
 .naz-progress-bar span{display:block;height:100%;background:linear-gradient(90deg,var(--naz-gold),var(--naz-gold2));border-radius:999px}
 /* Banner kunci tabrakan sesi: akun sedang giliran di grup, chat pribadi terkunci. */
@@ -11831,25 +11858,6 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-task-no-evidence{font-size:12.5px;color:var(--naz-muted);font-style:italic}
 .naz-auto-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid rgba(160,152,138,.4);border-radius:999px;background:#18151C;color:#A0988A;font-size:11px;line-height:1.4;margin:2px 0 12px}
 .naz-auto-badge-dot{width:7px;height:7px;border-radius:50%;background:#60B278;flex:none}
-.naz-progress-subs{display:flex;flex-direction:column}
-.naz-progress-sub{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid rgba(201,162,39,.18)}
-.naz-progress-sub-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.naz-progress-member{font-weight:700;color:#F2D98C;font-size:14px}
-.naz-progress-task{color:var(--naz-ivory);font-size:13.5px;line-height:1.45;word-break:break-word}
-.naz-task-status.st-progress-sedang-dikerjakan{color:#9fd8ff;border-color:rgba(120,180,230,.65)}
-.naz-task-status.st-progress-menunggu-bukti{color:#ffd28c;border-color:rgba(230,180,90,.7)}
-.naz-task-status.st-progress-selesai{color:#7fe3a8;border-color:rgba(90,200,140,.65)}
-
-.naz-progress-close-btn{display:inline-flex;align-items:center;min-height:30px;padding:4px 12px;margin:0 0 8px;border-radius:999px;border:1px solid rgba(201,162,39,.55);background:rgba(42,26,58,.65);color:#F2D98C;font-size:12px;font-weight:700;cursor:pointer}
-.naz-confirm-overlay{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(5,4,10,.72)}
-.naz-confirm-box{width:min(92vw,380px);border-radius:16px;border:1px solid rgba(201,162,39,.65);background:#17142a;color:#F5F1E6;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.55)}
-.naz-confirm-title{font-size:16px;font-weight:800;color:#F2D98C;margin-bottom:8px}
-.naz-confirm-body{font-size:13.5px;line-height:1.5;color:#F5F1E6}
-.naz-confirm-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
-.naz-confirm-cancel,.naz-confirm-ok{min-height:38px;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer}
-.naz-confirm-cancel{border:1px solid rgba(245,241,230,.4);background:transparent;color:#F5F1E6}
-.naz-confirm-ok{border:1px solid rgba(201,162,39,.8);background:rgba(42,26,58,.9);color:#F2D98C}
-
 /* Diagnostik gagal terang terbaca di latar gelap Nazarick + toast error
    tidak terpotong (uji 12:31/12:34: teks gelap, toast generik) */
 .group-error-box{background:rgba(127,29,29,.55)!important;border:1px solid rgba(248,113,113,.65)!important;color:#ffe4e6!important}

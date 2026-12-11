@@ -1190,6 +1190,11 @@ const ICON_COPY = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" s
 const ICON_SEARCH = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`;
 const ICON_EXPORT = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
 const ICON_CONTACTS = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+// Ikon outline menu bawah ala v3 (stroke emas, ujung membulat): Tugas =
+// daftar centang, Progres = diagram batang, Arsip = kotak arsip.
+const ICON_NAV_TASKS = `<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`;
+const ICON_NAV_PROGRESS = `<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>`;
+const ICON_NAV_ARCHIVE = `<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>`;
 const ICON_ME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>`;
 const ICON_PLUS = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
 const ICON_CHAT_BUBBLE = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
@@ -9123,12 +9128,13 @@ function nazFormatArchiveDate(ms: number): string {
 // chat. Isinya diturunkan dari kartu TUGAS nyata (penugasan Albedo/Commander)
 // yang statusnya diperbarui laporan anggota; bukan potongan chat. Salim-sama
 // hanya mengecek, tidak mengubah apa pun di menu ini.
-const NAZ_PROGRESS_STATUSES = ["belum-mulai", "sedang-dikerjakan", "menunggu-bukti", "selesai"] as const;
+const NAZ_PROGRESS_STATUSES = ["belum-mulai", "sedang-dikerjakan", "menunggu-bukti", "menunggu-keputusan", "selesai"] as const;
 type NazProgressStatus = typeof NAZ_PROGRESS_STATUSES[number];
 const NAZ_PROGRESS_STATUS_LABELS: Record<NazProgressStatus, string> = {
   "belum-mulai": "Belum mulai",
   "sedang-dikerjakan": "Sedang dikerjakan",
   "menunggu-bukti": "Menunggu bukti",
+  "menunggu-keputusan": "Menunggu keputusan",
   "selesai": "Selesai",
 };
 type NazProgressSubtask = { member: string; task: string; status: NazProgressStatus; evidenceUrl?: string; updatedAtMs?: number };
@@ -9136,8 +9142,9 @@ type NazProgressProject = { id: string; name: string; coordinator: string; updat
 function nazProgressStatusOf(it: NazTaskEntry): NazProgressStatus {
   const st = nazTaskStatus(it);
   if (st === "selesai-terverifikasi") return "selesai";
+  if (st === "menunggu-keputusan") return "menunggu-keputusan";
   if (st === "menunggu-bukti") return "menunggu-bukti";
-  if (st === "berjalan" || st === "menunggu-keputusan") return "sedang-dikerjakan";
+  if (st === "berjalan") return "sedang-dikerjakan";
   return "belum-mulai";
 }
 // Cap "Update terakhir" mengikuti waktu status terbaru, bukan waktu
@@ -9149,58 +9156,20 @@ function nazTaskStatusUpdatedAtMs(it: NazTaskEntry): number {
   if (statusAudit.length) return Math.max(...statusAudit);
   return nazTaskStatus(it) !== "belum-mulai" ? (it.createdAtMs || 0) : 0;
 }
+// Persen Progres ala Pandora (keputusan Salim-sama 14:58 WIB): jumlah
+// GERBANG yang lolos bukti. Gerbang = satu sub-tugas pada kartu project;
+// lolos bukti = status Selesai, yaitu Selesai terverifikasi dengan bukti
+// (bukan sekadar selesai tanpa bukti). Menunggu bukti belum dihitung.
 function nazProgressPercent(done: number, total: number): number {
   return total > 0 ? Math.round((done / total) * 100) : 0;
 }
 // Kartu yang ditutup Salim-sama/Albedo dipensiunkan dari daftar aktif
-// (diarsipkan di perangkat, tanpa build baru).
+// (diarsipkan di perangkat, tanpa build baru). Tombol "Tutup kartu" sudah
+// dihapus dari tampilan v3 (halaman baca) — kartu yang dulu ditutup tetap
+// tersembunyi lewat daftar ini, kartu baru tidak bisa ditutup lagi.
 function nazProgressClosedIds(): string[] {
   try { const v = JSON.parse(localStorage.getItem("nazarick_progress_closed") ?? "[]");
     return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
-}
-function nazCloseProgressCard(id: string): void {
-  try { const ids = nazProgressClosedIds();
-    if (!ids.includes(id)) localStorage.setItem("nazarick_progress_closed", JSON.stringify([...ids, id])); } catch {}
-}
-// Tutup kartu wajib konfirmasi dulu: sekali tap tidak boleh langsung
-// menghilangkan kartu. Dialog menyebut nama kartu; hanya tombol
-// "Tutup kartu" di dialog yang benar-benar menutup, "Batal" membatalkan.
-function nazConfirmCloseProgressCard(id: string, name: string, onConfirm: () => void): void {
-  document.querySelector(".naz-confirm-overlay")?.remove();
-  const overlay = document.createElement("div");
-  overlay.className = "naz-confirm-overlay";
-  overlay.setAttribute("role", "alertdialog");
-  overlay.setAttribute("aria-modal", "true");
-  const box = document.createElement("div");
-  box.className = "naz-confirm-box";
-  const title = document.createElement("div");
-  title.className = "naz-confirm-title";
-  title.textContent = "Tutup kartu ini?";
-  const body = document.createElement("div");
-  body.className = "naz-confirm-body";
-  body.textContent = `Kartu "${name}" akan ditutup dan diarsipkan dari daftar aktif PROGRES.`;
-  const actions = document.createElement("div");
-  actions.className = "naz-confirm-actions";
-  const cancelBtn = document.createElement("button");
-  cancelBtn.type = "button";
-  cancelBtn.className = "naz-confirm-cancel";
-  cancelBtn.textContent = "Batal";
-  const confirmBtn = document.createElement("button");
-  confirmBtn.type = "button";
-  confirmBtn.className = "naz-confirm-ok";
-  confirmBtn.textContent = "Tutup kartu";
-  cancelBtn.addEventListener("click", () => overlay.remove());
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.remove(); });
-  confirmBtn.addEventListener("click", () => {
-    overlay.remove();
-    nazCloseProgressCard(id);
-    onConfirm();
-  });
-  actions.append(cancelBtn, confirmBtn);
-  box.append(title, body, actions);
-  overlay.append(box);
-  document.body.append(overlay);
-  cancelBtn.focus();
 }
 function nazProgressProjects(tasks: NazTaskEntry[], closedIds: string[] = []): NazProgressProject[] {
   // Jembatan log-keputusan.md ke PROGRES (penugasan Albedo 01:56 WIB):
@@ -9349,29 +9318,41 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
   nazMigrateLegacyProposalsToAutoTasks();
   const closedIds = nazProgressClosedIds();
   const projects = nazProgressProjects(nazTaskList(), closedIds);
+  const accountCount = state.accounts.length;
+  // Kartu project ala v3 (tangkapan layar PROGRES Salim-sama + SPEK §6):
+  // judul + persen emas di kanan; baris tonggak lingkaran per gerbang
+  // (✓ emas = lolos bukti, cincin kosong = belum); baris hitungan;
+  // "Berikutnya:"; "Menunggu Salim-sama:" bila ada. Tanpa daftar rincian
+  // sub-tugas (rincian ada di halaman Tugas) dan tanpa tombol Tutup kartu.
+  const renderProjectCard = (p: NazProgressProject): string => {
+    const done = p.subtasks.filter((x) => x.status === "selesai").length;
+    const waiting = p.subtasks.filter((x) => x.status === "menunggu-keputusan").length;
+    const running = p.subtasks.filter((x) => x.status === "sedang-dikerjakan" || x.status === "menunggu-bukti").length;
+    const pct = nazProgressPercent(done, p.subtasks.length);
+    const next = p.subtasks.find((x) => x.status !== "selesai");
+    const milestones = p.subtasks.map((x, i) => {
+      const isDone = x.status === "selesai";
+      const firstName = (x.member.split(" ")[0] || x.member).trim();
+      return `${i > 0 ? `<div class="naz-progress-connector${p.subtasks[i - 1].status === "selesai" ? " done" : ""}" aria-hidden="true"></div>` : ""}
+        <div class="naz-progress-milestone"><div class="naz-progress-dot${isDone ? " done" : ""}" aria-label="${escapeHtml(x.member)}: ${escapeHtml(NAZ_PROGRESS_STATUS_LABELS[x.status])}">${isDone ? "✓" : ""}</div><div class="naz-progress-milestone-label">${escapeHtml(firstName)}</div></div>`;
+    }).join("");
+    return `<div class="naz-list-item naz-progress-card"><div class="naz-archive-main">
+      <div class="naz-progress-head"><div class="naz-progress-card-name">${escapeHtml(p.name)}</div><div class="naz-progress-pct">${pct}%</div></div>
+      <div class="naz-progress-milestones" role="img" aria-label="${done} dari ${p.subtasks.length} gerbang lolos bukti (${pct}%)">${milestones}</div>
+      <div class="naz-progress-counts">${waiting} menunggu keputusan · ${running} berjalan · ${done}/${p.subtasks.length} selesai</div>
+      ${next ? `<div class="naz-progress-next">Berikutnya: ${escapeHtml(next.member)} (${escapeHtml(NAZ_PROGRESS_STATUS_LABELS[next.status])})</div>` : ""}
+      ${waiting > 0 ? `<div class="naz-progress-waiting">Menunggu Salim-sama: ${waiting} tugas di project ini</div>` : ""}
+    </div></div>`;
+  };
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
-      <div class="naz-head-text"><div class="naz-page-title naz-progress-title">PROGRES NAZARICK</div><div class="naz-page-sub">Status pengerjaan PR/proyek</div></div>
-      <button class="naz-board-refresh-btn" id="naz-progress-refresh-btn" type="button" aria-label="Refresh progres" title="Refresh progres">${ICON_REFRESH}<span>Refresh</span></button>
-      <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
+      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-progres-nazarick-emas.svg" alt="Progres Nazarick" />
+      <button class="naz-header-anggota-btn" data-mobile-tab="contacts" type="button" aria-label="Anggota Dewan">${ICON_CONTACTS}<span class="naz-header-anggota-count">${accountCount}</span></button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
-      <div class="naz-filter-note">Hanya kartu PR resmi dari pembagian Albedo. Salim-sama cukup mengecek.${closedIds.length ? ` ${closedIds.length} kartu ditutup/diarsipkan dari daftar aktif.` : ""}</div>
-      ${projects.map((p) => {
-        const done = p.subtasks.filter((x) => x.status === "selesai").length;
-        const pct = nazProgressPercent(done, p.subtasks.length);
-        return `<div class="naz-list-item naz-progress-item"><div class="naz-archive-main">
-          <div class="naz-archive-meta">Koordinator: ${escapeHtml(p.coordinator)} • Update terakhir: ${escapeHtml(nazFormatArchiveDate(p.updatedAtMs))}</div>
-          <div class="naz-progress-name">${escapeHtml(p.name)}</div>
-          <button class="naz-progress-close-btn" data-naz-progress-close="${escapeHtml(p.id)}" data-naz-progress-close-name="${escapeHtml(p.name)}" type="button">Tutup kartu</button>
-          <div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge">${done} dari ${p.subtasks.length} sub-tugas selesai (${pct}%)</span></div>
-          <div class="naz-progress-bar" role="img" aria-label="${done} dari ${p.subtasks.length} sub-tugas selesai (${pct}%)"><span style="width:${pct}%"></span></div>
-          <div class="naz-progress-subs">${p.subtasks.map((x) => `<div class="naz-progress-sub">
-            <div class="naz-progress-sub-main"><span class="naz-progress-member">${escapeHtml(x.member)}</span><span class="naz-progress-task">${escapeHtml(x.task)}</span>${x.evidenceUrl && /^https?:\/\//.test(x.evidenceUrl) ? `<a class="naz-task-evidence" href="${escapeHtml(x.evidenceUrl)}" target="_blank" rel="noreferrer">Bukti</a>` : ""}</div>
-            <span class="naz-task-status st-progress-${x.status}">${escapeHtml(NAZ_PROGRESS_STATUS_LABELS[x.status])}</span>
-          </div>`).join("")}</div>
-        </div></div>`;
-      }).join("")}
+      <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>Dihitung otomatis dari TUGAS · halaman baca</div>
+      ${projects.length ? projects.map(renderProjectCard).join("") : `<div class="naz-empty">Belum ada project. Kartu project muncul otomatis begitu penugasan membuat kartu TUGAS.</div>`}
+      <div class="naz-progress-foot">Persen = jumlah gerbang yang lolos bukti.</div>
     </div></div>`;
 }
 function renderMobileNazListTab(kind: "tasks" | "archive"): string {
@@ -12221,21 +12202,26 @@ function render(): void {
           <div class="mobile-im-body">${mobileBodyHtml}</div>
           <nav class="mobile-bottom-nav" aria-label="${tHtml("主导航")}">
             <button class="mobile-nav-item ${mobileTab === "messages" ? "active" : ""}" data-mobile-tab="messages" type="button">
+              <span class="mobile-nav-line" aria-hidden="true"></span>
               <span class="mobile-nav-icon">${ICON_CHAT_BUBBLE}${unreadTotal > 0 ? renderUnreadBadgeHtml(unreadTotal, "wx-unread-badge mobile-nav-badge") : anyGroupNeedsAuth ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}</span>
               <span class="mobile-nav-label">RUANG</span>
             </button>
             <button class="mobile-nav-item ${mobileTab === "contacts" ? "active" : ""}" data-mobile-tab="contacts" type="button">
+              <span class="mobile-nav-line" aria-hidden="true"></span>
               <span class="mobile-nav-icon">${ICON_CONTACTS}</span>
               <span class="mobile-nav-label">ANGGOTA</span>
             </button>
             <button class="mobile-nav-item ${mobileTab === "tasks" ? "active" : ""}" data-mobile-tab="tasks" type="button">
-              <span class="mobile-nav-icon">◆</span><span class="mobile-nav-label">TUGAS</span>
+              <span class="mobile-nav-line" aria-hidden="true"></span>
+              <span class="mobile-nav-icon">${ICON_NAV_TASKS}</span><span class="mobile-nav-label">TUGAS</span>
             </button>
             <button class="mobile-nav-item ${mobileTab === "progress" ? "active" : ""}" data-mobile-tab="progress" type="button">
-              <span class="mobile-nav-icon">◈</span><span class="mobile-nav-label">PROGRES</span>
+              <span class="mobile-nav-line" aria-hidden="true"></span>
+              <span class="mobile-nav-icon">${ICON_NAV_PROGRESS}</span><span class="mobile-nav-label">PROGRES</span>
             </button>
             <button class="mobile-nav-item ${mobileTab === "archive" ? "active" : ""}" data-mobile-tab="archive" type="button">
-              <span class="mobile-nav-icon">▤${hasAppUpdate ? `<span class="update-dot" aria-hidden="true"></span>` : ""}</span><span class="mobile-nav-label">ARSIP</span>
+              <span class="mobile-nav-line" aria-hidden="true"></span>
+              <span class="mobile-nav-icon">${ICON_NAV_ARCHIVE}${hasAppUpdate ? `<span class="update-dot" aria-hidden="true"></span>` : ""}</span><span class="mobile-nav-label">ARSIP</span>
             </button>
           </nav>
           ${renderDesktopNoticeToast(snapshot)}
@@ -12481,22 +12467,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       nazBoardRefreshing = false;
       rerenderPreservingScroll();
     }
-  });
-  document.querySelector("#naz-progress-refresh-btn")?.addEventListener("click", () => {
-    // Baca ulang status terbaru: render PROGRES memproses pesan grup
-    // terbaru dan membaca ulang daftar tugas.
-    rerenderPreservingScroll();
-    showInlineNotice("Progres diperbarui");
-  });
-  document.querySelectorAll<HTMLButtonElement>("[data-naz-progress-close]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = btn.dataset.nazProgressClose;
-      if (!id) return;
-      nazConfirmCloseProgressCard(id, btn.dataset.nazProgressCloseName || "kartu PROGRES", () => {
-        rerenderPreservingScroll();
-        showInlineNotice("Kartu ditutup dan diarsipkan dari daftar aktif");
-      });
-    });
   });
   document.querySelector("#naz-task-filter-toggle")?.addEventListener("click", () => {
     nazTaskFilterOpen = !nazTaskFilterOpen;
