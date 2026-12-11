@@ -8251,7 +8251,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header naz-home-header">
-      <img class="naz-header-emas naz-header-emas-main" src="/logos/header-app-nazarick-emas.svg" alt="Nazarick" />
+      <img class="naz-header-emas naz-header-emas-main" src="/logos/header-ruang-seragam.png" alt="Ruang Nazarick" />
       <div class="mobile-im-header-actions">
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
       </div>
@@ -8482,7 +8482,7 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
       <button class="naz-header-back-btn" data-mobile-tab="messages" type="button" aria-label="Kembali ke Ruang">‹</button>
-      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-app-nazarick-emas.svg" alt="Nazarick" />
+      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-anggota-seragam.png" alt="Anggota Nazarick" />
     </div>
     <div class="mobile-search-bar wx-mob-search-bar">
       <span class="mobile-search-icon">${ICON_SEARCH}</span>
@@ -9386,7 +9386,7 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
   };
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
-      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-progres-nazarick-emas.svg" alt="Progres Nazarick" />
+      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-progres-seragam.png" alt="Progres Nazarick" />
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
       <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>Dihitung otomatis dari TUGAS · halaman baca</div>
@@ -9425,7 +9425,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       : all.filter((e) => nazCurateArchivePoints(e.text, e.source, e.createdAtMs));
     return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
-      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-arsip-nazarick-emas.svg" alt="Arsip Nazarick" />
+      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-arsip-seragam.png" alt="Arsip Nazarick" />
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
@@ -9510,7 +9510,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       </section>`;
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
-      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-tugas-nazarick-emas.svg" alt="Tugas Nazarick" />
+      <img class="naz-header-emas naz-header-emas-page" src="/logos/header-tugas-seragam.png" alt="Tugas Nazarick" />
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
@@ -11949,7 +11949,12 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     : "Belum ada topik";
   const nazDoneCount = memberEntries.filter((m) => nazRepliedKeys.has(`${m.key.providerId}:${m.key.uuid}`)).length;
   const nazBusyNames = memberEntries.filter((m) => m.isBusy).map((m) => m.alias);
-  const nazSessionPanelHtml = `
+  // Perintah Salim-sama 21:58 WIB (via Pandora, koordinasi Albedo 21:59 WIB):
+  // panel daftar anggota mode Commander dihapus di ruang grup Dewan.
+  const nazSessionPanelHtml =
+    workflowMode === "commander" && isNazDewan
+      ? ""
+      : `
     <section class="naz-session-panel" style="--naz-mode-color:${nazMode.color}" aria-label="Panel sesi Dewan">
       <button class="naz-session-head" id="naz-session-panel-toggle" type="button" aria-expanded="${nazSessionPanelOpen}">
         <span class="naz-session-mode-pill">${escapeHtml(nazMode.label)}</span>
@@ -12034,7 +12039,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             ? `<div class="naz-seal" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
           <div class="naz-group-head-text"><h2 class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name.toUpperCase())}</h2>
           <div class="naz-group-sub">● Di bawah Sebas Tian • ${activeGroup.members.length} anggota</div></div>`
-            : `<div class="naz-group-head-text naz-group-head-emas"><img class="naz-header-emas naz-header-emas-chat" src="/logos/header-app-dewan-nazarick-emas.svg" alt="Dewan Nazarick" />
+            : `<div class="naz-group-head-text naz-group-head-emas"><img class="naz-header-emas naz-header-emas-chat" src="/logos/header-dewan-seragam.png" alt="Dewan Nazarick" />
           </div>`}
         </div>
         <div class="wx-mob-group-right">
@@ -19581,12 +19586,33 @@ async function nazBiometricAuthenticate(): Promise<boolean> {
   }
 }
 
+/** Splash v3 (index.html, #naz-splash) — perintah Salim-sama 21:58 WIB
+ * (via Pandora, koordinasi Albedo 21:59 WIB): splash WAJIB tampil sebelum
+ * layar PIN. Dulu splash hanya mengandalkan animasi CSS 1,8 detik dan
+ * langsung tertutup layar PIN (z-index sama, #app sesudahnya di DOM),
+ * sehingga di HP tidak pernah terlihat. Sekarang splash bertahan sampai
+ * main.ts siap (layar PIN ter-render / tampilan utama ter-render),
+ * minimal 900 ms agar benar-benar terlihat, lalu memudar. */
+const nazSplashShownAtMs = Date.now();
+let nazSplashHidden = false;
+function nazHideSplash(): void {
+  if (nazSplashHidden) return;
+  nazSplashHidden = true;
+  const el = document.querySelector<HTMLElement>("#naz-splash");
+  if (!el) return;
+  const waitMs = Math.max(0, 900 - (Date.now() - nazSplashShownAtMs));
+  window.setTimeout(() => {
+    el.classList.add("naz-splash-hide");
+    window.setTimeout(() => el.remove(), 450);
+  }, waitMs);
+}
+
 async function nazShowPinSetup(root: HTMLElement): Promise<void> {
   return new Promise<void>((resolve) => {
     let finished = false;
     root.innerHTML = `
       <div class="naz-pin-lock">
-        <img class="naz-pin-lock-logo" src="/logos/nazarick-great-tomb-emas.svg" alt="Nazarick" />
+        <img class="naz-pin-lock-logo" src="/logos/lockup-lambang-nazarick-emas-1024px.png" alt="Nazarick" />
         <div class="naz-pin-lock-title">Buat PIN baru</div>
         <div class="naz-pin-lock-sub">PIN 4–6 angka untuk membuka Nazarick.</div>
         <input id="naz-pin-input" class="naz-pin-lock-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="PIN" />
@@ -19594,6 +19620,7 @@ async function nazShowPinSetup(root: HTMLElement): Promise<void> {
         <button id="naz-pin-submit" class="naz-pin-lock-btn" type="button">Simpan PIN</button>
         <div id="naz-pin-msg" class="naz-pin-lock-msg" role="status" aria-live="polite"></div>
       </div>`;
+    nazHideSplash();
     const input = root.querySelector<HTMLInputElement>("#naz-pin-input");
     const repeat = root.querySelector<HTMLInputElement>("#naz-pin-repeat");
     const submitBtn = root.querySelector<HTMLButtonElement>("#naz-pin-submit");
@@ -19655,7 +19682,7 @@ async function nazShowPinUnlock(root: HTMLElement): Promise<void> {
     };
     root.innerHTML = `
       <div class="naz-pin-lock">
-        <img class="naz-pin-lock-logo" src="/logos/nazarick-great-tomb-emas.svg" alt="Nazarick" />
+        <img class="naz-pin-lock-logo" src="/logos/lockup-lambang-nazarick-emas-1024px.png" alt="Nazarick" />
         <div class="naz-pin-lock-title">Masukkan PIN</div>
         <div class="naz-pin-lock-sub">App terkunci demi keamanan Dewan.</div>
         <input id="naz-pin-input" class="naz-pin-lock-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="PIN" />
@@ -19663,6 +19690,7 @@ async function nazShowPinUnlock(root: HTMLElement): Promise<void> {
         ${bioAvailable ? `<button id="naz-pin-bio" class="naz-pin-lock-bio" type="button">Buka dengan biometrik</button>` : ""}
         <div id="naz-pin-msg" class="naz-pin-lock-msg" role="status" aria-live="polite"></div>
       </div>`;
+    nazHideSplash();
     const input = root.querySelector<HTMLInputElement>("#naz-pin-input");
     const submitBtn = root.querySelector<HTMLButtonElement>("#naz-pin-submit");
     const bioBtn = root.querySelector<HTMLButtonElement>("#naz-pin-bio");
@@ -19781,7 +19809,7 @@ function openPinSettings(): void {
   const isSet = nazPinIsSet();
   overlay.innerHTML = `
     <button id="naz-pin-back" class="naz-pin-lock-back" type="button" aria-label="Kembali">‹ Kembali</button>
-    <img class="naz-pin-lock-logo" src="/logos/nazarick-great-tomb-emas.svg" alt="Nazarick" />
+    <img class="naz-pin-lock-logo" src="/logos/lockup-lambang-nazarick-emas-1024px.png" alt="Nazarick" />
     <div class="naz-pin-lock-title">Kunci PIN</div>
     <div class="naz-pin-lock-sub">${isSet ? "Kunci PIN aktif · 5x salah terkunci 60 detik." : "Belum ada PIN. Buat PIN 4–6 angka untuk mengunci app."}</div>
     ${isSet ? `<input id="naz-pin-current" class="naz-pin-lock-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="PIN saat ini" />` : ""}
@@ -20207,6 +20235,7 @@ async function bootstrap(): Promise<void> {
     });
   }
   render();
+  nazHideSplash();
   syncDesktopLeftPaneWidthToBackend(true);
   scheduleDesktopLayoutSyncAfterZoom();
   let lastDesktopDrawerEligible = canShowDesktopDrawer();

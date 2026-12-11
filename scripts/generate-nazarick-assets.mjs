@@ -8,7 +8,7 @@
 // src-tauri/icons/android-foreground.svg; the adaptive-icon background is
 // #0B0B0E to match the app theme black exactly.
 import { deflateSync, inflateSync } from "node:zlib";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -381,4 +381,23 @@ function wav(freq) {
 }
 for (const [name, f] of [["crystal", 1568], ["pop", 880], ["marimba", 659], ["piano", 523]])
   save(`public/sounds/${name}.wav`, wav(f));
+// Logo header SERAGAM + lockup emas Pandora (11 Des 2026, perintah
+// Salim-sama 21:58 WIB): karya raster Pandora tidak bisa dibuat ulang
+// prosedural, jadi berkas PNG-nya disimpan sebagai base64 text di
+// scripts/assets/ (repo tetap text-only, .gitignore menolak *.png di
+// public/logos) dan ditulis kembali ke public/logos/ di tiap build.
+for (const name of [
+  "header-ruang-seragam",
+  "header-dewan-seragam",
+  "header-anggota-seragam",
+  "header-tugas-seragam",
+  "header-progres-seragam",
+  "header-arsip-seragam",
+  "lockup-lambang-dewan-nazarick-emas-1024px",
+  "lockup-lambang-nazarick-emas-1024px",
+])
+  save(
+    `public/logos/${name}.png`,
+    Buffer.from(readFileSync(join(root, "scripts", "assets", `${name}.b64`), "utf8").replace(/\s/g, ""), "base64"),
+  );
 console.log("Nazarick assets generated");

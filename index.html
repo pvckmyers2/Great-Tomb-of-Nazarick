@@ -8,15 +8,23 @@
   </head>
   <body>
     <div id="naz-splash" aria-hidden="true">
-      <img src="/logos/dewan-nazarick-splash-emas.svg" alt="" />
-      <div>GREAT TOMB OF NAZARICK</div>
+      <img src="/logos/lockup-lambang-dewan-nazarick-emas-1024px.png" alt="" />
+      <div class="naz-splash-sub">GREAT TOMB OF NAZARICK</div>
+      <div class="naz-splash-bar" aria-hidden="true"><span></span></div>
     </div>
     <style>
-      #naz-splash{position:fixed;inset:0;z-index:9999;background:#0B0B0E;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;animation:naz-splash-out 1.8s ease forwards}
-      #naz-splash img{width:min(77vw,300px);height:auto;object-fit:contain}
-      #naz-splash div{color:#D4AF37;font-family:Cinzel,Georgia,serif;letter-spacing:.28em;font-size:12px;text-indent:.28em;margin-top:110px}
-      @keyframes naz-splash-out{0%,62%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+      #naz-splash{position:fixed;inset:0;z-index:9999;background:#0B0B0E;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;transition:opacity .4s ease}
+      #naz-splash.naz-splash-hide{opacity:0}
+      #naz-splash img{width:min(78vw,320px);height:auto;object-fit:contain}
+      #naz-splash .naz-splash-sub{color:#D4AF37;font-family:Cinzel,Georgia,serif;letter-spacing:.28em;font-size:12px;text-indent:.28em;margin-top:20px}
+      #naz-splash .naz-splash-bar{width:min(56vw,220px);height:3px;margin-top:28px;background:rgba(212,175,55,.25);border-radius:999px;overflow:hidden}
+      #naz-splash .naz-splash-bar span{display:block;width:40%;height:100%;background:#D4AF37;border-radius:999px;animation:naz-splash-load 1.1s ease-in-out infinite alternate}
+      @keyframes naz-splash-load{from{margin-left:0}to{margin-left:60%}}
     </style>
+    <script>
+      // Pengaman: bila main.ts gagal dimuat, splash tidak boleh menggantung selamanya.
+      setTimeout(function(){var s=document.getElementById('naz-splash');if(s&&!document.querySelector('.naz-pin-lock')){s.classList.add('naz-splash-hide');setTimeout(function(){s.remove();},500);}},10000);
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

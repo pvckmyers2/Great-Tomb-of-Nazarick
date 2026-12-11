@@ -11857,6 +11857,17 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-group-head-emas{min-width:0}
 .naz-header-emas-chat{height:40px;max-width:min(52vw,220px)}
 
+/* Logo header SERAGAM (perintah Salim-sama 21:58 WIB via Pandora,
+   koordinasi Albedo 21:59 WIB; set "header-seragam" Pandora 11 Des):
+   kanvas identik + SATU tinggi tampil 40px di semua halaman; logo
+   dipusat mutlak di tengah layar — tombol pinggir (kembali, anggota,
+   ⋮, +) tetap di tepi tanpa menggeser logo. */
+.naz-page-header,.naz-home-header{position:relative}
+.naz-page-header .naz-header-emas,.naz-home-header .naz-header-emas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.naz-home-header .mobile-im-header-actions{margin-left:auto}
+.wx-mob-group-top-row{position:relative}
+.wx-mob-group-top-row .naz-header-emas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+
 .naz-board-refresh-btn{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 12px;border-radius:999px;border:1px solid rgba(201,162,39,.65);background:#18151C;color:#F2D98C;font-size:12.5px;font-weight:700;cursor:pointer}
 .naz-board-refresh-btn svg{width:13px;height:13px;display:block}
 .naz-board-refresh-btn:disabled{opacity:.65;cursor:wait}
@@ -11960,7 +11971,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 
 /* Kunci PIN/biometrik (panen v3 butir 4): hitam-emas seperti v3, di luar tema app. */
 .naz-pin-lock{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px 28px 48px;background:#0b0b0e;color:#f5f1e6;text-align:center;overflow-y:auto}
-.naz-pin-lock-logo{width:96px;height:auto}
+.naz-pin-lock-logo{width:min(72vw,260px);height:auto} /* Lockup besar v3 (perintah 21:58 WIB): dulu 96px, terlalu kecil */
 .naz-pin-lock-title{font-size:22px;font-weight:700;letter-spacing:.12em;color:#f5f1e6}
 .naz-pin-lock-sub{font-size:14px;line-height:1.5;color:#b8b2a3;max-width:320px}
 .naz-pin-lock-input{width:min(280px,80vw);padding:12px 14px;font-size:20px;text-align:center;letter-spacing:.35em;color:#f5f1e6;background:#17141f;border:1px solid #3a3348;border-radius:10px;outline:none}
