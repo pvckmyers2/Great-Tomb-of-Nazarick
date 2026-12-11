@@ -110,6 +110,7 @@ state.threadBindings ||= { "web-titus-annaeus-secundus": "https://muse.ai/thread
 state.chainJobs ||= [];
 state.clientState ||= {};
 state.accountMeta ||= {}; // uuid -> {name,email,proxyUrl,hasMetaCookies}
+state.directChats ||= {}; // uuid -> { messages: GroupChatMessage[], threadUrl: string|null } (chat langsung web; persisten di Supabase lewat save())
 state.extraAccounts ||= []; // akun hasil Pulihkan di luar 10 anggota tetap
 state.activeAccount ||= null;
 // Grup dan akun aktif saling eksklusif: snapshot lama selalu membawa
@@ -166,13 +167,23 @@ function snapshot(notice = null) {
       threadBindings: Object.entries(state.threadBindings || {}).map(([uuid, threadUrl]) => ({ member: { providerId: "muse", uuid }, threadUrl })),
     }],
     activeGroupId: state.activeGroupId, externalAgents: [],
-    cueDirectChats: [], proxyPools: [], accountErrors: [],
+    cueDirectChats: directChatsSnapshot(), proxyPools: [], accountErrors: [],
     customProviders: [], promptTemplates: [], notes: [],
   };
 }
 function pushSnapshot() {
   const data = `event: manager-state-changed\ndata: ${JSON.stringify(snapshot())}\n\n`;
   for (const res of sseClients) res.write(data);
+}
+
+// Chat langsung web untuk renderDirectChatShell: CueDirectChatRecord per akun.
+function directChatsSnapshot() {
+  return Object.entries(state.directChats || {}).map(([uuid, dc]) => ({
+    providerId: "muse", accountUuid: uuid,
+    threadUrl: dc.threadUrl || state.threadBindings?.[uuid] || null,
+    activeTopicId: null, activeTopicTitle: "Obrolan langsung", archivedTopics: [],
+    messages: dc.messages || [],
+  }));
 }
 
 // Target implisit sama seperti app: @nama hanya yang disebut, tanpa mention semua.
@@ -621,6 +632,47 @@ async function handleInvoke(cmd, args = {}) {
       await save();
       return snapshot();
     }
+    case "send_direct_message": {
+      // Chat masing-masing di web (mis. ke Albedo): kirim isi mentah ke utas
+      // terikat akun itu lewat jembatan protocol, seperti native
+      // (session_manager.rs send_direct_message: trim, maks 20000 karakter).
+      // Pengiriman diantre di bridgeCall yang sama dengan rantai grup, jadi
+      // tidak pernah ada dua pengiriman protocol bersamaan.
+      const uuid = String(args.uuid || "");
+      const content = String(args.content || "").trim().slice(0, 20000);
+      if (args.attachments?.length) throw new Error("Lampiran belum didukung di chat langsung web tahap ini; kirim teks saja.");
+      const target = allAccounts().find((a) => a.uuid === uuid);
+      if (!target) throw new Error("Akun tujuan tidak dikenal.");
+      if (!content) throw new Error("Pesan kosong.");
+      const cookie = cookies[uuid];
+      if (!cookie) throw new Error("Belum login di server web untuk akun anggota ini; tempel dulu cookie sesinya lewat menu akun.");
+      state.directChats ||= {};
+      const chat = (state.directChats[uuid] ||= { messages: [], threadUrl: state.threadBindings[uuid] || null });
+      chat.messages.push({
+        id: randomUUID(), role: "user", sender: null, senderName: "Salim-sama",
+        content, createdAtMs: Date.now(), status: "done", targets: [], error: null,
+      });
+      const bubble = {
+        id: randomUUID(), role: "assistant", sender: keyOf(target.alias), senderName: target.alias,
+        content: "", createdAtMs: Date.now(), status: "streaming", targets: [], error: null,
+      };
+      chat.messages.push(bubble);
+      await save(); pushSnapshot();
+      const res = await bridgeCall(
+        { cmd: "send", cookie, prompt: content, boundThreadUrl: chat.threadUrl || state.threadBindings[uuid] || null },
+        (text) => { if (text) { bubble.content = text; pushSnapshot(); } },
+      );
+      if (res.status === "ok" && res.text?.trim()) {
+        bubble.content = res.text.trim(); bubble.status = "done"; bubble.error = null;
+        if (res.threadUrl) { chat.threadUrl = res.threadUrl; state.threadBindings[uuid] = res.threadUrl; }
+      } else {
+        bubble.status = res.status === "needs_auth" ? "needs_auth" : "error";
+        bubble.error = res.error || "Pengiriman protocol gagal tanpa alasan dari daemon.";
+        if (!bubble.content?.trim()) bubble.content = bubble.error;
+      }
+      await save(); pushSnapshot();
+      return snapshot();
+    }
     default:
       return snapshot(`Perintah "${cmd}" belum didukung di web app tahap ini.`);
   }
@@ -646,7 +698,13 @@ const readBody = (req) => new Promise((resolve) => { let b = ""; req.on("data", 
 
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
-  if (url.pathname === "/api/health") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ ok: true, app: "nazarick-web", storage: useSupabase ? "supabase" : "file", warning: storageWarning })); }
+  if (url.pathname === "/api/health") {
+    // Ping/monitor yang membangunkan container ikut me-resume rantai grup
+    // ter-checkpoint (resume-only; menyuntik pesan baru tetap butuh auth).
+    kickChain();
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ ok: true, app: "nazarick-web", storage: useSupabase ? "supabase" : "file", warning: storageWarning }));
+  }
   if (url.pathname === "/login" && req.method === "POST") {
     const body = await readBody(req);
     const given = new URLSearchParams(body).get("password") || "";
@@ -655,7 +713,17 @@ createServer(async (req, res) => {
     res.writeHead(302, { location: "/", "set-cookie": `naz_web=${sessionToken}; HttpOnly; Path=/; SameSite=Lax; Max-Age=2592000` });
     return res.end();
   }
-  if (!authed(req)) { res.writeHead(401, { "content-type": "text/html" }); return res.end(LOGIN_HTML); }
+  if (!authed(req)) {
+    // Jalur /api/* harus menjawab JSON, bukan halaman login HTML: shim
+    // invoke() mem-parse JSON, dan HTML di sini dulu melempar SyntaxError
+    // "Unexpected token '<'" yang tampil sebagai banner dan mengganjal
+    // pembukaan ruang Dewan. Halaman biasa tetap mendapat LOGIN_HTML.
+    if (url.pathname.startsWith("/api/")) {
+      res.writeHead(401, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ ok: false, error: "Sesi web habis atau belum login; muat ulang halaman dan masuk lagi." }));
+    }
+    res.writeHead(401, { "content-type": "text/html" }); return res.end(LOGIN_HTML);
+  }
   kickChain(); // resume rantai ter-checkpoint setelah scale-to-zero/restart
   if (url.pathname === "/api/client-state" && req.method === "GET") {
     res.writeHead(200, { "content-type": "application/json" });

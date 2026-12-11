@@ -1,14 +1,39 @@
 // Shim web untuk @tauri-apps/api/core: invoke() -> POST /api/invoke.
 // Hanya dipakai build web (vite.web.config.ts); build Android tidak berubah.
+// Defensif terhadap jawaban non-JSON (dulu: res.json() langsung melempar
+// SyntaxError "Unexpected token '<'" saat server/platform menjawab HTML —
+// mis. container Vercel sedang bangun — dan banner itu mengganjal bukaan
+// ruang Dewan). Sekali coba ulang untuk jawaban non-JSON/5xx, lalu pesan
+// Bahasa Indonesia yang jelas, bukan string SyntaxError mentah.
 export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const res = await fetch("/api/invoke", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ cmd, args: args ?? {} }),
-  });
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.error || `Perintah ${cmd} gagal di server web.`);
-  return data.result as T;
+  const body = JSON.stringify({ cmd, args: args ?? {} });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch("/api/invoke", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      });
+    } catch {
+      if (attempt === 0) { await new Promise((r) => setTimeout(r, 1500)); continue; }
+      throw new Error("Tidak bisa menghubungi server web; periksa koneksi lalu coba lagi.");
+    }
+    const text = await res.text();
+    let data: { ok?: boolean; result?: unknown; error?: string };
+    try {
+      data = JSON.parse(text);
+    } catch {
+      if (attempt === 0 && (res.status >= 500 || res.status === 401)) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+      throw new Error("Server web menjawab bukan JSON (kemungkinan container sedang bangun atau sesi habis); muat ulang halaman dan coba lagi.");
+    }
+    if (!data.ok) throw new Error(data.error || `Perintah ${cmd} gagal di server web.`);
+    return data.result as T;
+  }
+  throw new Error(`Perintah ${cmd} gagal di server web.`);
 }
 
 // Sinkronisasi ARSIP/TUGAS/PROGRES (localStorage nazarick_*) ke server agar
