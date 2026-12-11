@@ -8887,21 +8887,6 @@ function nazOfficialTaskList(entries: NazTaskEntry[]): NazOfficialTaskCard[] {
 function nazIsRealTaskEntry(it: NazTaskEntry): boolean {
   return nazOfficialTaskCards(it).length > 0;
 }
-function nazTaskSummaryPoints(it: NazTaskEntry, card?: NazOfficialTaskCard): string[] {
-  const official = card ?? nazOfficialTaskCards(it)[0];
-  if (!official) return [];
-  const creator = nazStripMarkdown(it.createdBy ?? it.confirmedBy ?? "").trim()
-    || (/albedo/i.test(it.source ?? "") ? "Albedo" : "");
-  return [
-    `Tugas: ${official.content}`,
-    `Penanggung jawab: ${official.assignee}`,
-    `Tenggat: ${official.deadline}`,
-    `Sumber keputusan: ${official.decisionSource}`,
-    ...(creator ? [`Dibuat oleh: ${creator}`] : []),
-    ...(it.createdAtMs > 0 ? [`Waktu dibuat: ${nazFormatArchiveDate(it.createdAtMs)}`] : []),
-    ...(official.evidence ? [`Bukti: ${official.evidence}`] : []),
-  ];
-}
 // Model ARSIP Titus/Albedo (disetujui Salim-sama 2026-12-09 21:51 WIB):
 // ARSIP mencatat poin pentingnya saja, bukan tangkapan chat — keputusan apa,
 // siapa yang memutuskan, kapan, dan tindak lanjutnya apa. Bidang yang tidak
@@ -9122,6 +9107,13 @@ function nazFormatArchiveDate(ms: number): string {
   try {
     return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
   } catch { return new Date(ms).toLocaleString(); }
+}
+// Jam saja (HH:mm, waktu perangkat) — untuk baris "dicatat" kartu Tugas
+// dan jam di baris Selesai ala v3.
+function nazFormatClock(ms: number): string {
+  if (!ms) return "--:--";
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 // Menu PROGRES (disetujui Salim-sama 2026-12-10 00:59 WIB, dicatat Albedo):
 // satu kartu per PR/proyek agar status pengerjaan terlihat tanpa membongkar
@@ -9392,28 +9384,45 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
   const tierWaiting = items.filter((c) => c.status === "menunggu-keputusan");
   const tierRunning = items.filter((c) => c.status === "belum-mulai" || c.status === "berjalan" || c.status === "menunggu-bukti");
   const tierDone = items.filter((c) => c.status === "selesai-terverifikasi");
-  const doneCount = all.filter((c) => c.status === "selesai-terverifikasi").length;
-  const startedCount = tierRunning.filter((c) => c.status === "berjalan" || c.status === "menunggu-bukti").length;
-  const runningPct = tierRunning.length ? Math.round((startedCount / tierRunning.length) * 100) : 0;
-  const renderCard = (card: NazOfficialTaskCard, withEvidence: boolean) => {
+  // Kartu Tugas ala v3 (SPEK-TUGAS.md + SPEK §5): Tingkat 1 kartu besar
+  // berbingkai amber; Tingkat 2 kartu standar + bilah per kartu; Tingkat 3
+  // baris ringkas. Tanpa badge status, poin-poin, dan tombol Salin.
+  const taskBarPct = (status: NazTaskStatus): number =>
+    status === "belum-mulai" ? 10 : status === "berjalan" ? 50
+      : status === "menunggu-bukti" ? 80 : status === "menunggu-keputusan" ? 90 : 100;
+  const renderCardTier1 = (card: NazOfficialTaskCard): string => {
     const it = card.entry;
-    const status = card.status;
-    const ev = withEvidence ? card.evidence : undefined;
-    const evHtml = !withEvidence
-      ? ""
-      : ev && /^https?:\/\//.test(ev)
-        ? `<div class="naz-task-evidence-row"><a class="naz-task-evidence-btn" href="${escapeHtml(ev)}" target="_blank" rel="noreferrer">Buka bukti</a></div>`
-        : ev
-          ? `<div class="naz-task-evidence-row"><span class="naz-task-evidence-text">Bukti: ${escapeHtml(ev)}</span></div>`
-          : `<div class="naz-task-evidence-row"><span class="naz-task-no-evidence">Belum ada bukti terlampir</span></div>`;
-    return `<div class="naz-list-item naz-archive-item naz-task-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(it.createdAtMs))}${it.source ? ` • ${escapeHtml(nazStripMarkdown(it.source))}` : ""}</div><div class="naz-task-status-row"><span class="naz-task-status naz-task-status-badge st-${status}">Status: ${escapeHtml(NAZ_TASK_STATUS_LABELS[status])}</span></div><ul class="naz-task-points naz-archive-points">${nazTaskSummaryPoints(it, card).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul>${evHtml}</div><div class="naz-archive-actions"><button class="naz-archive-btn naz-archive-copy-btn" data-naz-task-copy="${escapeHtml(`${it.id}|${card.assignee}`)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div></div>`;
+    const creator = nazStripMarkdown(it.createdBy ?? it.confirmedBy ?? "").trim()
+      || (/albedo/i.test(it.source ?? "") ? "Albedo" : "Belum tercatat");
+    const ev = card.evidence;
+    const evText = ev ? nazStripMarkdown(ev) : "";
+    return `<div class="naz-list-item naz-task-card-1"><div class="naz-archive-main">
+      <div class="naz-task-card-title">${escapeHtml(card.content)}</div>
+      <div class="naz-task-card-meta">Dari: ${escapeHtml(creator)} · dicatat ${escapeHtml(nazFormatClock(it.createdAtMs))}</div>
+      <div class="naz-task-card-meta">Bukti: ${evText ? escapeHtml(evText) : "belum tercatat"}</div>
+      ${ev && /^https?:\/\//.test(ev.trim()) ? `<a class="naz-task-evidence-btn naz-task-evidence-pill" href="${escapeHtml(ev.trim())}" target="_blank" rel="noreferrer">Buka bukti</a>` : ""}
+    </div></div>`;
   };
-  const tier = (title: string, sub: string, cards: NazOfficialTaskCard[], emptyText: string, withEvidence: boolean, headExtra = "") => `
-      <section class="naz-tier" aria-label="${escapeHtml(title)}">
-        <div class="naz-tier-head"><div class="naz-tier-title">${escapeHtml(title)}</div><div class="naz-tier-count">${cards.length} tugas</div></div>
-        <div class="naz-tier-sub">${escapeHtml(sub)}</div>
-        ${headExtra}
-        ${cards.length ? cards.map((c) => renderCard(c, withEvidence)).join("") : `<div class="naz-empty">${escapeHtml(emptyText)}</div>`}
+  const renderCardTier2 = (card: NazOfficialTaskCard): string => {
+    const pct = taskBarPct(card.status);
+    return `<div class="naz-list-item naz-task-card-2"><div class="naz-archive-main">
+      <div class="naz-task-card-title">${escapeHtml(card.content)}</div>
+      <div class="naz-task-card-meta">${escapeHtml(card.assignee)} · tenggat ${escapeHtml(card.deadline)}</div>
+      <div class="naz-task-card-bar" role="img" aria-label="${escapeHtml(NAZ_TASK_STATUS_LABELS[card.status])} (${pct}%)"><span style="width:${pct}%"></span></div>
+    </div></div>`;
+  };
+  const renderRowTier3 = (card: NazOfficialTaskCard): string => {
+    const it = card.entry;
+    const when = nazTaskStatusUpdatedAtMs(it) || it.createdAtMs;
+    return `<div class="naz-task-row-3"><span class="naz-task-row-check" aria-hidden="true">✓</span><span class="naz-task-row-title">${escapeHtml(card.content)}</span><span class="naz-task-row-right">${escapeHtml(card.assignee)} · ${escapeHtml(nazFormatClock(when))}</span></div>`;
+  };
+  // Tingkat 3 terbaru di atas (urut waktu status terakhir menurun).
+  const tierDoneSorted = [...tierDone].sort((a, b) =>
+    (nazTaskStatusUpdatedAtMs(b.entry) || b.entry.createdAtMs) - (nazTaskStatusUpdatedAtMs(a.entry) || a.entry.createdAtMs));
+  const tier = (titleText: string, titleClass: string, cards: NazOfficialTaskCard[], emptyText: string, render: (c: NazOfficialTaskCard) => string) => `
+      <section class="naz-tier" aria-label="${escapeHtml(titleText)}">
+        <div class="naz-tier-head"><div class="naz-tier-title ${titleClass}">${escapeHtml(titleText)}</div></div>
+        ${cards.length ? cards.map(render).join("") : `<div class="naz-empty">${escapeHtml(emptyText)}</div>`}
       </section>`;
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
@@ -9432,13 +9441,9 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       </div>` : ""}
       <div class="naz-filter-note">Hanya catatan tugas resmi Albedo yang tampil.${hiddenOld ? ` ${hiddenOld} kartu otomatis lama disembunyikan dari daftar aktif (data tetap tersimpan).` : ""}</div>
       ${all.length ? `
-      ${tier("Menunggu Keputusan Salim-sama", "Tugas sudah dikerjakan dan menunggu vonis Salim-sama.", tierWaiting, "Tidak ada tugas yang menunggu keputusan Salim-sama.", true)}
-      ${tier("Sedang Berjalan", "Tugas yang belum mulai, sedang dikerjakan, atau menunggu bukti.", tierRunning, "Tidak ada tugas yang sedang berjalan.", false, `
-        <div class="naz-tier-progress">
-          <div class="naz-progress-bar" role="img" aria-label="${startedCount} dari ${tierRunning.length} tugas sudah berjalan (${runningPct}%)"><span style="width:${runningPct}%"></span></div>
-          <div class="naz-tier-progress-label">${startedCount} dari ${tierRunning.length} tugas sudah berjalan (${runningPct}%) · ${doneCount} dari ${all.length} tugas selesai terverifikasi</div>
-        </div>`)}
-      ${tier("Selesai", "Tugas selesai dan terverifikasi dengan bukti.", tierDone, "Belum ada tugas yang selesai terverifikasi.", false)}
+      ${tier("MENUNGGU KEPUTUSAN SALIM-SAMA", "naz-tier-title-waiting", tierWaiting, "Tidak ada tugas yang menunggu keputusan Salim-sama.", renderCardTier1)}
+      ${tier("SEDANG BERJALAN", "naz-tier-title-running", tierRunning, "Tidak ada tugas yang sedang berjalan.", renderCardTier2)}
+      ${tier(`SELESAI · ${tierDone.length}`, "naz-tier-title-done", tierDoneSorted, "Belum ada tugas yang selesai terverifikasi.", renderRowTier3)}
       ` : `<div class="naz-empty">Belum ada catatan tugas resmi Albedo.</div>`}
     </div></div>`;
 }
@@ -12500,20 +12505,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (entry) void copyTextWithFlash(entry.text, btn, "Tersalin");
     });
   });
-  document.querySelectorAll<HTMLButtonElement>("[data-naz-task-copy]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const [entryId, assignee] = (btn.dataset.nazTaskCopy ?? "").split("|");
-      const entry = nazTaskList().find((e) => e.id === entryId);
-      if (!entry) return;
-      const card = nazOfficialTaskCards(entry).find((c) => c.assignee === assignee);
-      if (!card) return;
-      const meta = `${nazFormatArchiveDate(entry.createdAtMs)}${entry.source ? ` • ${nazStripMarkdown(entry.source)}` : ""}`;
-      const text = [meta, ...nazTaskSummaryPoints(entry, card),
-        `Status: ${NAZ_TASK_STATUS_LABELS[card.status]}`].join("\n");
-      void copyTextWithFlash(text, btn, "Tersalin");
-    });
-  });
-
   document.querySelectorAll<HTMLElement>("[data-toggle-qq-group]").forEach((head) => {
     head.addEventListener("click", () => {
       const groupKey = head.dataset.toggleQqGroup;
