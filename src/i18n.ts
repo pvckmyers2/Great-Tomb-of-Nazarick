@@ -1,7 +1,7 @@
 import { english } from "./locales/en";
 import { indonesian } from "./locales/id";
 
-export type AppLanguage = "id" | "zh-CN" | "en";
+export type AppLanguage = "id" | "en"; // Nazarick: Mandarin dibuang (butir 1 panen v3->v1).
 
 const LANGUAGE_STORAGE_KEY = "maam_language";
 const translations: Readonly<Record<string, string>> = english;
@@ -10,7 +10,7 @@ const idTranslations: Readonly<Record<string, string>> = indonesian;
 function loadLanguage(): AppLanguage {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (saved === "id" || saved === "zh-CN" || saved === "en") return saved;
+    if (saved === "id" || saved === "en") return saved;
   } catch {
   }
   return "id";
@@ -53,7 +53,7 @@ function interpolate(message: string, values: MessageValue[]): string {
 }
 
 export function t(source: string, ...values: MessageValue[]): string {
-  if (language !== "zh-CN") {
+  if (language === "id" || language === "en") {
     const stagePatterns: Array<[RegExp, string]> = language === "id"
       ? [
           [/^指挥派单\s*·\s*R(\d+)$/, "Pembagian tugas · R$1 · usulan"],
@@ -493,7 +493,7 @@ export function tBackend(source: string): string {
       .replace(/\bExtra\b/g, "Ekstra");
     if (idQuota !== source) return idQuota;
   }
-  if (language === "zh-CN" || !source || !CJK_RE.test(source)) {
+  if (!source || !CJK_RE.test(source)) {
     return source;
   }
   const trimmed = source.trim();

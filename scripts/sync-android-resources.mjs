@@ -12,7 +12,7 @@ const stringsPath = new URL("values/strings.xml", destination);
 const strings = readFileSync(stringsPath, "utf8");
 const updatedStrings = strings.replace(
   /(<string name="(?:app_name|main_activity_title)">)[^<]*(<\/string>)/g,
-  (_match, openingTag, closingTag) => `${openingTag}"${appLabel}"${closingTag}`,
+  (_match, openingTag, closingTag) => `${openingTag}${appLabel}${closingTag}`, // tanpa kutip: launcher menampilkan Nazarick, bukan "Nazarick".
 );
 
 if (updatedStrings !== strings) {
