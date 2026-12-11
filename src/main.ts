@@ -9350,6 +9350,27 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
       <div class="naz-progress-foot">Persen = jumlah gerbang yang lolos bukti.</div>
     </div></div>`;
 }
+// Jejak Audit Verifikasi Tujuan (butir 6 panen, menutup butir 5 Tingkat 1):
+// daftar peristiwa verifikasi ID utas dari mesin (snapshot.verificationAudit),
+// urut terbaru dulu. Hanya baca — tidak ada tombol hapus/ubah.
+function renderNazVerificationAuditSection(): string {
+  const entries = (snapshot?.verificationAudit ?? []).filter((e) => e && typeof e.kursi === "string" && typeof e.hasil === "string");
+  const label: Record<string, string> = { "cocok": "Cocok", "tidak-cocok": "Tidak cocok", "tanpa-id": "Tanpa ID", "tanpa-binding": "Tanpa binding" };
+  const rows = [...entries].reverse().map((e) => {
+    const hasil = label[e.hasil] ?? e.hasil;
+    return `<div class="naz-archive-row"><div class="naz-archive-rail" aria-hidden="true"><span class="naz-archive-dot">●</span><span class="naz-archive-line"></span></div><div class="naz-list-item naz-archive-card"><div class="naz-archive-main">
+      <div class="naz-archive-card-head"><span class="naz-archive-date">${escapeHtml(nazFormatArchiveDate(e.atMs))}</span><span class="naz-audit-hasil naz-audit-hasil-${escapeHtml(e.hasil)}">${escapeHtml(hasil)}</span></div>
+      <div class="naz-archive-title">${escapeHtml(e.kursi)}</div>
+      <div class="naz-archive-body">${escapeHtml(e.alasan || "")}</div>
+    </div></div></div>`;
+  }).join("");
+  return `<div class="naz-audit-section">
+    <div class="naz-audit-head">Jejak Audit Verifikasi Tujuan <span class="naz-audit-count">${entries.length}</span></div>
+    <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>Dicatat otomatis mesin · hanya tambah · tak bisa dihapus/diubah</div>
+    ${entries.length ? rows : `<div class="naz-empty">Belum ada verifikasi tujuan tercatat.</div>`}
+  </div>`;
+}
+
 function renderMobileNazListTab(kind: "tasks" | "archive"): string {
   const isTasks = kind === "tasks";
   if (!isTasks) {
@@ -9385,6 +9406,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
           <div class="naz-archive-decider">Pemutus: ${escapeHtml(decider)}${e.source ? ` · ${escapeHtml(e.source)}` : ""}</div>
         </div></div></div>`;
       }).join("") : `<div class="naz-empty">${q ? "Tidak ada keputusan yang cocok." : "Belum ada keputusan terarsip."}</div>`}
+      ${renderNazVerificationAuditSection()}
     </div></div>`;
   }
   const entries = nazTaskList();

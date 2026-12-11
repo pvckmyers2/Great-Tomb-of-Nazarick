@@ -510,6 +510,13 @@ export interface AccountPageError {
   message: string;
 }
 
+export interface NazVerificationAuditEntry {
+  atMs: number;
+  kursi: string;
+  hasil: string;
+  alasan: string;
+}
+
 export interface ManagerSnapshot {
   platform: string;
   providers: ProviderInfo[];
@@ -542,6 +549,7 @@ export interface ManagerSnapshot {
   promptTemplates?: PromptTemplate[];
   notes?: NoteRecord[];
   selfHostedSyncStatus?: SelfHostedSyncStatus;
+  verificationAudit?: NazVerificationAuditEntry[];
 }
 
 export interface UpdateCheckResult {

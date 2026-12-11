@@ -26,7 +26,7 @@ use crate::storage::{
   GroupMediaAttachment, GroupMemberRole, GroupReplyStatus, GroupSharedSkill, GroupWorkflowMode,
   NoteRecord, PromptTemplate, ProxyPool, QuotaDetail, SubscriptionNode,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 #[cfg(desktop)]
 use std::collections::VecDeque;
 use std::collections::{HashMap, HashSet};
@@ -5150,6 +5150,19 @@ pub struct AccountPageError {
   pub message: String,
 }
 
+/// Satu peristiwa jejak audit verifikasi tujuan (butir 6 panen, menutup
+/// butir 5 Tingkat 1): mesin mencatat tiap keputusan verifikasi ID utas —
+/// cocok / tidak-cocok / tanpa-id / tanpa-binding — dengan waktu, kursi,
+/// dan alasan. Hanya tambah; tidak ada jalur hapus/ubah dari UI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NazVerificationAuditEntry {
+  pub at_ms: i64,
+  pub kursi: String,
+  pub hasil: String,
+  pub alasan: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagerSnapshot {
@@ -5191,6 +5204,8 @@ pub struct ManagerSnapshot {
   pub notes: Vec<NoteRecord>,
   #[serde(default)]
   pub self_hosted_sync_status: crate::self_hosted_sync::SelfHostedSyncStatus,
+  #[serde(default)]
+  pub verification_audit: Vec<NazVerificationAuditEntry>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -5463,6 +5478,9 @@ struct InnerState {
   pending_open_urls: HashMap<AccountKey, String>,
   protocol_capture_enabled: bool,
   self_hosted_sync_status: crate::self_hosted_sync::SelfHostedSyncStatus,
+  /// Jejak audit verifikasi tujuan (butir 6 panen): hanya tambah, maks.
+  /// 200 entri terakhir; persisten di audit-verifikasi.json.
+  verification_audit: Vec<NazVerificationAuditEntry>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -5951,6 +5969,9 @@ impl SessionManager {
   pub fn new(app_data_dir: PathBuf) -> Self {
     let store_path = app_data_dir.join("accounts.json");
     let loaded = load_or_migrate_store(&store_path);
+    // Jejak audit verifikasi tujuan (butir 6): muat sebelum app_data_dir
+    // pindah ke InnerState.
+    let verification_audit = Self::muat_audit_verifikasi(&app_data_dir);
     crate::providers::sync_custom_providers(&loaded.store.custom_providers);
     let initial_minimize = loaded.store.settings.minimize_to_tray;
     let initial_auto_approve = loaded.store.settings.auto_approve;
@@ -6060,6 +6081,7 @@ impl SessionManager {
         pending_open_urls: HashMap::new(),
         protocol_capture_enabled: false,
         self_hosted_sync_status: Default::default(),
+        verification_audit,
       }),
     }
   }
@@ -6766,6 +6788,7 @@ impl SessionManager {
       prompt_templates: locked.store.prompt_templates.clone(),
       notes: locked.store.notes.clone(),
       self_hosted_sync_status: locked.self_hosted_sync_status.clone(),
+      verification_audit: locked.verification_audit.clone(),
     }
   }
 
@@ -27873,6 +27896,48 @@ impl SessionManager {
       && crate::protocol_muse::extract_muse_chat_id(thread_url).is_none()
   }
 
+  // --- Jejak audit verifikasi tujuan (butir 6 panen, menutup butir 5
+  // Tingkat 1). Berkas audit-verifikasi.json di samping accounts.json;
+  // rusak/hilang = mulai kosong, tidak pernah menggagalkan giliran.
+  fn muat_audit_verifikasi(app_data_dir: &std::path::Path) -> Vec<NazVerificationAuditEntry> {
+    let Ok(text) = std::fs::read_to_string(app_data_dir.join("audit-verifikasi.json")) else {
+      return Vec::new();
+    };
+    serde_json::from_str(&text).unwrap_or_default()
+  }
+
+  fn simpan_audit_verifikasi_locked(locked: &InnerState) {
+    let Ok(bytes) = serde_json::to_vec_pretty(&locked.verification_audit) else {
+      return;
+    };
+    let path = locked.app_data_dir.join("audit-verifikasi.json");
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, bytes).is_ok() {
+      let _ = std::fs::rename(&tmp, &path);
+    }
+  }
+
+  /// Catat satu keputusan verifikasi ID utas ke jejak audit (hanya tambah,
+  /// maks. 200 entri terakhir). `hasil`: "cocok" | "tidak-cocok" |
+  /// "tanpa-id" | "tanpa-binding".
+  async fn catat_audit_verifikasi(&self, kursi: &str, hasil: &str, alasan: String) {
+    let mut locked = self.inner.lock().await;
+    let at_ms = std::time::SystemTime::now()
+      .duration_since(std::time::SystemTime::UNIX_EPOCH)
+      .map(|d| d.as_millis() as i64)
+      .unwrap_or(0);
+    locked.verification_audit.push(NazVerificationAuditEntry {
+      at_ms,
+      kursi: kursi.to_string(),
+      hasil: hasil.to_string(),
+      alasan,
+    });
+    while locked.verification_audit.len() > 200 {
+      locked.verification_audit.remove(0);
+    }
+    Self::simpan_audit_verifikasi_locked(&locked);
+  }
+
   #[cfg(desktop)]
   async fn prepare_group_member_thread(
     &self,
@@ -27931,18 +27996,51 @@ impl SessionManager {
       bound
     };
     if let Some((bound_str, bound_title)) = bound {
+      let is_muse = member_key.provider_id.is_muse();
       if Self::naz_is_main_chat_binding(member_key, &bound_str) {
+        if is_muse {
+          self
+            .catat_audit_verifikasi(
+              &alias,
+              "tanpa-id",
+              format!("Binding utas menunjuk chat utama ({bound_str}); prompt tidak diketik."),
+            )
+            .await;
+        }
         return Err(format!(
           "Tujuan pesan gagal: binding utas menunjuk chat utama ({bound_str}). Prompt tidak diketik."
         ));
       }
-      let target_url = Url::parse(&bound_str).map_err(|_| {
-        format!("Tujuan pesan gagal: utas tetap tersimpan tidak valid ({bound_str}). Prompt tidak diketik.")
-      })?;
+      let target_url = match Url::parse(&bound_str) {
+        Ok(u) => u,
+        Err(_) => {
+          if is_muse {
+            self
+              .catat_audit_verifikasi(
+                &alias,
+                "tanpa-id",
+                format!("Utas tetap tersimpan tidak valid ({bound_str}); prompt tidak diketik."),
+              )
+              .await;
+          }
+          return Err(format!(
+            "Tujuan pesan gagal: utas tetap tersimpan tidak valid ({bound_str}). Prompt tidak diketik."
+          ));
+        }
+      };
       if !matches!(
         classify_top_level_url(&spec, &target_url, false),
         NavigationDecision::AllowHttps
       ) {
+        if is_muse {
+          self
+            .catat_audit_verifikasi(
+              &alias,
+              "tidak-cocok",
+              format!("Utas tetap tersimpan ditolak ({bound_str}); prompt tidak diketik."),
+            )
+            .await;
+        }
         return Err(format!(
           "Tujuan pesan gagal: utas tetap tersimpan ditolak ({bound_str}). Prompt tidak diketik."
         ));
@@ -27956,13 +28054,36 @@ impl SessionManager {
         Self::wait_webview_settled(wv, 24).await;
       }
       // Verifikasi ID utas: URL sekarang wajib sama dengan utas tersimpan.
-      let now_url = wv.url().map_err(|_| {
-        "Tujuan pesan gagal diverifikasi: URL sesudah navigasi tidak terbaca. Prompt tidak diketik."
-          .to_string()
-      })?;
+      let now_url = match wv.url() {
+        Ok(u) => u,
+        Err(_) => {
+          if is_muse {
+            self
+              .catat_audit_verifikasi(
+                &alias,
+                "tidak-cocok",
+                "URL sesudah navigasi tidak terbaca; prompt tidak diketik.".to_string(),
+              )
+              .await;
+          }
+          return Err(
+            "Tujuan pesan gagal diverifikasi: URL sesudah navigasi tidak terbaca. Prompt tidak diketik."
+              .to_string(),
+          );
+        }
+      };
       if Self::normalize_url_for_thread(&now_url)
         != Self::normalize_url_for_thread(&target_url)
       {
+        if is_muse {
+          self
+            .catat_audit_verifikasi(
+              &alias,
+              "tidak-cocok",
+              format!("Sekarang di {now_url}, seharusnya utas tetap {bound_str}; prompt tidak diketik."),
+            )
+            .await;
+        }
         return Err(format!(
           "Tujuan pesan tidak cocok: sekarang di {}, seharusnya utas tetap {}. Prompt tidak diketik.",
           now_url, bound_str
@@ -27975,10 +28096,27 @@ impl SessionManager {
           .and_then(|v| v.as_str().map(ToString::to_string))
           .unwrap_or_default();
         if !page_title.trim().is_empty() && !page_title.contains(bound_title.trim()) {
+          if is_muse {
+            self
+              .catat_audit_verifikasi(
+                &alias,
+                "tidak-cocok",
+                format!("Judul utas tidak cocok: halaman \"{page_title}\", seharusnya \"{bound_title}\"; prompt tidak diketik."),
+              )
+              .await;
+          }
           return Err(format!(
             "Judul utas tidak cocok: halaman \"{page_title}\", seharusnya \"{bound_title}\". Prompt tidak diketik."
           ));
         }
+      }
+      // Jejak audit (butir 6): ID utas terverifikasi, prompt boleh diketik.
+      if is_muse {
+        let id = crate::protocol_muse::extract_muse_chat_id(&bound_str)
+          .unwrap_or_else(|| bound_str.clone());
+        self
+          .catat_audit_verifikasi(&alias, "cocok", format!("ID utas terverifikasi: {id}; prompt boleh diketik."))
+          .await;
       }
       return Ok(());
     }
@@ -29805,7 +29943,7 @@ impl SessionManager {
       };
       Some(lock.lock_owned().await)
     };
-    let (enabled, proxy_url, timezone, entry_url, bound_thread_url, official, alias) = {
+    let (enabled, proxy_url, timezone, entry_url, bound_thread_url, official, alias, raw_bound) = {
       let locked = self.inner.lock().await;
       let Some(acc) = Self::find_group_member_account_locked(&locked, member_key) else {
         return None;
@@ -29847,12 +29985,16 @@ impl SessionManager {
       } else {
         None
       };
+      // Binding tersimpan mentah (sebelum saringan chat utama) — untuk
+      // membedakan "tanpa-id" dari "tanpa-binding" di jejak audit.
+      let raw_bound = group_opt
+        .and_then(|g| g.thread_bindings.iter().find(|tb| &tb.member == member_key))
+        .map(|tb| tb.thread_url.clone());
       let bound = official
         .map(|(u, _)| u.to_string())
         .or_else(|| {
-          group_opt
-            .and_then(|g| g.thread_bindings.iter().find(|tb| &tb.member == member_key))
-            .map(|tb| tb.thread_url.clone())
+          raw_bound
+            .clone()
             .filter(|u| !Self::naz_is_main_chat_binding(member_key, u))
         })
         .or_else(|| {
@@ -29878,6 +30020,7 @@ impl SessionManager {
         bound,
         official,
         acc.alias.clone(),
+        raw_bound,
       )
     };
     if !enabled {
@@ -29903,6 +30046,31 @@ impl SessionManager {
     // supaya utas tetap kursi itu bisa dicatat dulu di arsip (Titus);
     // chat langsung anggota itu tidak ikut ditahan.
     if member_key.provider_id.is_muse() && bound_thread_url.is_none() {
+      // Jejak audit (butir 6): bedakan binding tersimpan tanpa ID (chat
+      // utama) dari tidak ada binding sama sekali.
+      let tanpa_id = raw_bound
+        .as_deref()
+        .is_some_and(|u| crate::protocol_muse::extract_muse_chat_id(u).is_none());
+      if tanpa_id {
+        self
+          .catat_audit_verifikasi(
+            &alias,
+            "tanpa-id",
+            format!(
+              "Utas tetap tersimpan ({}) bukan utas ber-ID; giliran ditolak, prompt tidak dikirim.",
+              raw_bound.as_deref().unwrap_or_default()
+            ),
+          )
+          .await;
+      } else {
+        self
+          .catat_audit_verifikasi(
+            &alias,
+            "tanpa-binding",
+            "Belum punya utas tetap ber-ID di grup ini; giliran ditolak, prompt tidak dikirim ke chat utama.".to_string(),
+          )
+          .await;
+      }
       self
         .update_group_message_state(
           app,
@@ -29917,6 +30085,21 @@ impl SessionManager {
         )
         .await;
       return Some(None);
+    }
+    // Jejak audit (butir 6): ID utas terverifikasi, giliran dilanjutkan.
+    if member_key.provider_id.is_muse() {
+      if let Some(id) = bound_thread_url
+        .as_deref()
+        .and_then(crate::protocol_muse::extract_muse_chat_id)
+      {
+        self
+          .catat_audit_verifikasi(
+            &alias,
+            "cocok",
+            format!("ID utas terverifikasi: {id}; giliran dilanjutkan."),
+          )
+          .await;
+      }
     }
 
     let inlined_stage = match attachment {

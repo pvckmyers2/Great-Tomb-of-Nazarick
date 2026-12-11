@@ -58,6 +58,16 @@ function extractMuseChatId(threadUrl) {
   return null;
 }
 
+// Jejak audit verifikasi tujuan (butir 6 panen, menutup butir 5 Tingkat 1):
+// tiap keputusan verifikasi ID utas dicatat terstruktur — hanya tambah,
+// tak bisa dihapus/diubah dari UI — dengan waktu, kursi, hasil, alasan.
+// Maks. 200 entri terakhir; ikut persisten di Supabase lewat save().
+function catatAuditVerifikasi(alias, hasil, alasan) {
+  state.verificationAudit ||= [];
+  state.verificationAudit.push({ atMs: Date.now(), kursi: alias, hasil, alasan });
+  while (state.verificationAudit.length > 200) state.verificationAudit.shift();
+}
+
 function seedState() {
   const now = Date.now();
   return {
@@ -126,6 +136,7 @@ async function loadStore() {
 }
 let { state, cookies, cookieObjects } = await loadStore();
 state.threadBindings ||= { "web-titus-annaeus-secundus": "https://muse.ai/thread/00b76c1a-e7a3-4240-9dd1-14743e3b5c69" };
+state.verificationAudit ||= []; // jejak audit verifikasi tujuan (butir 6 panen): hanya tambah, maks. 200 entri terakhir
 state.chainJobs ||= [];
 state.clientState ||= {};
 state.accountMeta ||= {}; // uuid -> {name,email,proxyUrl,hasMetaCookies}
@@ -187,6 +198,7 @@ function snapshot(notice = null) {
     }],
     activeGroupId: state.activeGroupId, externalAgents: [],
     cueDirectChats: directChatsSnapshot(), proxyPools: [], accountErrors: [],
+    verificationAudit: state.verificationAudit || [],
     customProviders: [], promptTemplates: [], notes: [],
   };
 }
@@ -386,6 +398,7 @@ async function runJob(job) {
       bubble.content = "Belum login di server web. Tempel cookie sesi akun ini lewat menu akun agar bisa menjawab dari web.";
     } else if (bound && !extractMuseChatId(bound)) {
       // Utas tetap tersimpan tanpa ID = chat utama: jangan kirim.
+      catatAuditVerifikasi(alias, "tanpa-id", `Utas tetap tersimpan (${bound}) bukan utas ber-ID; giliran ditolak, prompt tidak dikirim.`);
       bubble.status = "error";
       bubble.error = `Tujuan pesan tidak cocok: utas tetap tersimpan (${bound}) bukan utas ber-ID. Prompt tidak dikirim.`;
       bubble.content = bubble.error;
@@ -393,10 +406,12 @@ async function runJob(job) {
       // Semua kursi diverifikasi ID utasnya seperti kursi Titus: tanpa
       // utas tetap ber-ID, giliran grup tidak dikirim ke chat utama.
       // Pulihkan ikatan lewat satu chat langsung anggota ini di web.
+      catatAuditVerifikasi(alias, "tanpa-binding", "Belum punya utas tetap ber-ID di web; giliran ditolak, prompt tidak dikirim ke chat utama.");
       bubble.status = "error";
       bubble.error = `Tujuan pesan tidak terverifikasi: ${alias} belum punya utas tetap ber-ID di web. Prompt tidak dikirim ke chat utama. Buka chat langsung anggota ini sekali agar utasnya terikat, lalu coba lagi.`;
       bubble.content = bubble.error;
     } else {
+      catatAuditVerifikasi(alias, "cocok", `ID utas terverifikasi: ${extractMuseChatId(bound)}; giliran dilanjutkan.`);
       bubble.status = "streaming"; pushSnapshot();
       const res = await bridgeCall(
         { cmd: "send", cookie, prompt, boundThreadUrl: state.threadBindings[turn.uuid] || null },
@@ -649,9 +664,10 @@ async function handleInvoke(cmd, args = {}) {
       const uuid = msg?.sender?.uuid;
       if (!msg || !uuid) throw new Error("Bubble balasan tidak ditemukan.");
       const bound = state.threadBindings[uuid];
-      if (!bound) throw new Error("Anggota ini belum punya utas tetap terikat di web; sinkronkan balasan belum bisa.");
-      if (!extractMuseChatId(bound)) throw new Error("Utas tetap tersimpan anggota ini bukan utas ber-ID; sinkronkan balasan belum bisa.");
+      if (!bound) { catatAuditVerifikasi(aliasOf(uuid), "tanpa-binding", "Belum punya utas tetap terikat di web; sinkronkan balasan ditolak."); await save(); throw new Error("Anggota ini belum punya utas tetap terikat di web; sinkronkan balasan belum bisa."); }
+      if (!extractMuseChatId(bound)) { catatAuditVerifikasi(aliasOf(uuid), "tanpa-id", `Utas tetap tersimpan (${bound}) bukan utas ber-ID; sinkronkan balasan ditolak.`); await save(); throw new Error("Utas tetap tersimpan anggota ini bukan utas ber-ID; sinkronkan balasan belum bisa."); }
       if (!cookies[uuid]) throw new Error("Belum login di server web untuk akun anggota ini.");
+      catatAuditVerifikasi(aliasOf(uuid), "cocok", `ID utas terverifikasi: ${extractMuseChatId(bound)}; sinkronkan balasan dilanjutkan.`);
       const lastUser = [...state.messages].reverse().find((m) => m.role === "user");
       bridgeCall({ cmd: "fetch_reply", cookie: cookies[uuid], boundThreadUrl: bound, promptHint: lastUser?.content || "" })
         .then((res) => {
@@ -704,7 +720,8 @@ async function handleInvoke(cmd, args = {}) {
       state.directChats ||= {};
       const chat = (state.directChats[uuid] ||= { messages: [], threadUrl: state.threadBindings[uuid] || null });
       const boundDirect = chat.threadUrl || state.threadBindings[uuid] || null;
-      if (boundDirect && !extractMuseChatId(boundDirect)) throw new Error(`Tujuan pesan tidak cocok: utas tetap tersimpan (${boundDirect}) bukan utas ber-ID. Pesan tidak dikirim.`);
+      if (boundDirect && !extractMuseChatId(boundDirect)) { catatAuditVerifikasi(target.alias, "tanpa-id", `Utas tetap tersimpan (${boundDirect}) bukan utas ber-ID; pesan langsung ditolak, tidak dikirim.`); await save(); throw new Error(`Tujuan pesan tidak cocok: utas tetap tersimpan (${boundDirect}) bukan utas ber-ID. Pesan tidak dikirim.`); }
+      if (boundDirect) catatAuditVerifikasi(target.alias, "cocok", `ID utas terverifikasi: ${extractMuseChatId(boundDirect)}; pesan langsung dilanjutkan.`);
       chat.messages.push({
         id: randomUUID(), role: "user", sender: null, senderName: "Salim-sama",
         content, createdAtMs: Date.now(), status: "done", targets: [], error: null,
