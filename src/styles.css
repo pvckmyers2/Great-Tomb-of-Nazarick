@@ -11631,6 +11631,19 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-archive-btn{min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid rgba(201,162,39,.65)!important;background:rgba(11,11,14,.35)!important;color:#F2D98C!important;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
 .naz-archive-copy-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-height:32px;padding:0!important;border-radius:999px!important}
 .naz-archive-copy-btn svg{width:15px;height:15px;display:block}
+/* Garis waktu Arsip ala v3 (SPEK §7): rel 24px di kiri dengan titik emas
+   + garis vertikal #3C3428; kartu #18151C radius 14; tanggal emas 12 tebal;
+   judul 15 gading tebal; isi 13; Pemutus 12 abu. */
+.naz-archive-row{display:flex;margin-bottom:6px}
+.naz-archive-rail{flex:none;width:24px;display:flex;flex-direction:column;align-items:center}
+.naz-archive-dot{font-size:13px;line-height:1;color:#D4AF37;padding-top:12px}
+.naz-archive-line{flex:1;width:2px;background:#3C3428;margin-top:2px}
+.naz-list-item.naz-archive-card{display:block;flex:1;min-width:0;background:#18151C;border:1px solid #2A2535;border-radius:14px;padding:14px 12px;margin-bottom:0}
+.naz-archive-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.naz-archive-date{font-size:12px;font-weight:700;color:#D4AF37}
+.naz-archive-title{font-size:15px;font-weight:700;color:var(--naz-ivory);line-height:1.4;word-break:break-word;margin-top:6px}
+.naz-archive-body{font-size:13px;color:var(--naz-ivory);line-height:1.5;word-break:break-word;margin-top:6px}
+.naz-archive-decider{font-size:12px;color:#A0988A;margin-top:6px}
 .naz-archive-points{margin-top:2px;color:var(--naz-ivory)}
 
 /* Aura & Mare satu akun bersama Lantai 6 */

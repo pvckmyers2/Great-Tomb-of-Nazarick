@@ -9115,6 +9115,13 @@ function nazFormatClock(ms: number): string {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
+// Tanggal singkat ala v3: "11 Des 01:57" (tanpa tahun).
+function nazFormatArchiveShort(ms: number): string {
+  if (!ms) return "Tanggal tidak tercatat";
+  const d = new Date(ms);
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  return `${d.getDate()} ${months[d.getMonth()]} ${nazFormatClock(ms)}`;
+}
 // Menu PROGRES (disetujui Salim-sama 2026-12-10 00:59 WIB, dicatat Albedo):
 // satu kartu per PR/proyek agar status pengerjaan terlihat tanpa membongkar
 // chat. Isinya diturunkan dari kartu TUGAS nyata (penugasan Albedo/Commander)
@@ -9361,12 +9368,27 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
+      <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>Masuk otomatis saat keputusan disahkan · tak bisa dihapus</div>
       <div class="naz-add-row">
         <input id="naz-archive-search" class="naz-add-input" type="search" placeholder="Cari keputusan…" value="${escapeHtml(nazArchiveQuery)}" />
         ${nazArchiveQuery ? `<button class="naz-add-btn naz-clear-btn" id="naz-archive-search-clear" type="button">Bersihkan</button>` : ""}
       </div>
       ${q ? `<div class="naz-archive-count">Hasil: ${items.length} dari ${all.length} keputusan</div>` : ""}
-      ${items.length ? items.map((e) => `<div class="naz-list-item naz-archive-item"><div class="naz-archive-main"><div class="naz-archive-meta">${escapeHtml(nazFormatArchiveDate(e.createdAtMs))}${e.source ? ` • ${escapeHtml(e.source)}` : ""}</div><ul class="naz-task-points naz-archive-points">${nazArchiveDecisionPoints(e.text, e.source, e.createdAtMs).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul></div><div class="naz-archive-actions"><button class="naz-archive-btn naz-archive-copy-btn" data-naz-archive-copy="${escapeHtml(e.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div></div>`).join("") : `<div class="naz-empty">${q ? "Tidak ada keputusan yang cocok." : "Belum ada keputusan terarsip."}</div>`}
+      ${items.length ? items.map((e) => {
+        // Entri Arsip ala v3 (SPEK §7): garis waktu di kiri + kartu berisi
+        // tanggal emas, judul keputusan, isi tindak lanjut, dan Pemutus.
+        const pts = nazArchiveDecisionPoints(e.text, e.source, e.createdAtMs);
+        const title = (pts[0] ?? "").replace(/^Keputusan:\s*/i, "");
+        const decider = (pts[1] ?? "").replace(/^Diputuskan oleh:\s*/i, "") || "Belum tercatat";
+        const follow = (pts[3] ?? "").replace(/^Tindak lanjut:\s*/i, "");
+        const showFollow = follow && !/^belum tercatat$/i.test(follow);
+        return `<div class="naz-archive-row"><div class="naz-archive-rail" aria-hidden="true"><span class="naz-archive-dot">●</span><span class="naz-archive-line"></span></div><div class="naz-list-item naz-archive-card"><div class="naz-archive-main">
+          <div class="naz-archive-card-head"><span class="naz-archive-date">${escapeHtml(nazFormatArchiveShort(e.createdAtMs))}</span><button class="naz-archive-btn naz-archive-copy-btn" data-naz-archive-copy="${escapeHtml(e.id)}" title="Salin" aria-label="Salin" type="button">${ICON_COPY}</button></div>
+          <div class="naz-archive-title">${escapeHtml(title)}</div>
+          ${showFollow ? `<div class="naz-archive-body">${escapeHtml(follow)}</div>` : ""}
+          <div class="naz-archive-decider">Pemutus: ${escapeHtml(decider)}${e.source ? ` · ${escapeHtml(e.source)}` : ""}</div>
+        </div></div></div>`;
+      }).join("") : `<div class="naz-empty">${q ? "Tidak ada keputusan yang cocok." : "Belum ada keputusan terarsip."}</div>`}
     </div></div>`;
   }
   const entries = nazTaskList();
