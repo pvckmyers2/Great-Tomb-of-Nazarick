@@ -11797,6 +11797,21 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-lock-banner strong{color:#F2D98C}
 .naz-lock-banner-done{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .naz-lock-banner-done .btn{flex:none}
+/* Halaman Tugas tiga tingkat (panen butir 2): otomatis dari engine, read-only. */
+.naz-tier{margin:0 0 18px;padding:12px;border:1px solid rgba(201,162,39,.35);border-radius:12px;background:rgba(11,11,14,.35)}
+.naz-tier-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.naz-tier-title{font-family:Cinzel,serif;font-size:16px;font-weight:700;letter-spacing:.04em;color:var(--naz-gold)}
+.naz-tier-count{font-size:12.5px;color:var(--naz-muted);white-space:nowrap}
+.naz-tier-sub{font-size:12.5px;color:var(--naz-muted);margin:2px 0 10px;line-height:1.45}
+.naz-tier-progress{margin:0 0 10px}
+.naz-tier-progress .naz-progress-bar{margin:0 0 6px}
+.naz-tier-progress-label{font-size:12.5px;color:var(--naz-ivory)}
+.naz-tier .naz-list-item{margin:0 0 10px}
+.naz-tier .naz-list-item:last-child{margin-bottom:0}
+.naz-task-evidence-row{margin:8px 0 2px}
+.naz-task-evidence-btn{display:inline-block;padding:7px 12px;border-radius:8px;border:1px solid rgba(201,162,39,.6);background:rgba(201,162,39,.14);color:#F2D98C;font-weight:700;font-size:13px;text-decoration:none}
+.naz-task-evidence-text{font-size:13px;color:var(--naz-ivory);word-break:break-word}
+.naz-task-no-evidence{font-size:12.5px;color:var(--naz-muted);font-style:italic}
 .naz-progress-subs{display:flex;flex-direction:column}
 .naz-progress-sub{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid rgba(201,162,39,.18)}
 .naz-progress-sub-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
