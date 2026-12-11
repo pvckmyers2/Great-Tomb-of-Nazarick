@@ -29805,7 +29805,7 @@ impl SessionManager {
       };
       Some(lock.lock_owned().await)
     };
-    let (enabled, proxy_url, timezone, entry_url, bound_thread_url, official) = {
+    let (enabled, proxy_url, timezone, entry_url, bound_thread_url, official, alias) = {
       let locked = self.inner.lock().await;
       let Some(acc) = Self::find_group_member_account_locked(&locked, member_key) else {
         return None;
@@ -29877,6 +29877,7 @@ impl SessionManager {
         spec.info.entry_url,
         bound,
         official,
+        acc.alias.clone(),
       )
     };
     if !enabled {
@@ -29894,6 +29895,28 @@ impl SessionManager {
           official_title,
         )
         .await;
+    }
+    // Verifikasi tujuan pakai ID utas untuk semua kursi (butir 5 panen,
+    // samakan dengan kursi Titus): giliran grup anggota Muse tanpa utas
+    // tetap terikat — tidak ada fallback resmi, tidak ada binding
+    // tersimpan ber-ID — tidak dikirim ke chat utama. Gagal terlihat
+    // supaya utas tetap kursi itu bisa dicatat dulu di arsip (Titus);
+    // chat langsung anggota itu tidak ikut ditahan.
+    if member_key.provider_id.is_muse() && bound_thread_url.is_none() {
+      self
+        .update_group_message_state(
+          app,
+          group_id,
+          msg_id,
+          GroupReplyStatus::Error,
+          None,
+          Some(Some(format!(
+            "Tujuan pesan tidak terverifikasi: {alias} belum punya utas tetap ber-ID di grup ini. Prompt tidak dikirim ke chat utama. Catat utas tetap {alias} di arsip (Titus) agar giliran berikutnya terverifikasi."
+          ))),
+          true,
+        )
+        .await;
+      return Some(None);
     }
 
     let inlined_stage = match attachment {

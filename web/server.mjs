@@ -41,6 +41,23 @@ const MEMBERS = [
 ];
 const keyOf = (alias) => ({ providerId: "muse", uuid: "web-" + alias.toLowerCase().replace(/[^a-z0-9]+/g, "-") });
 
+// Verifikasi tujuan pakai ID utas (butir 5 panen, samakan dengan kursi
+// Titus): cerminan extract_muse_chat_id di protocol_muse.rs — param
+// chat_id/chatId, atau segmen path sesudah thread/c/chat. Tanpa ID
+// berarti chat utama, bukan utas tetap anggota.
+function extractMuseChatId(threadUrl) {
+  try {
+    const u = new URL(String(threadUrl || "").trim());
+    const q = u.searchParams.get("chat_id") || u.searchParams.get("chatId");
+    if (q?.trim()) return q.trim();
+    const segs = u.pathname.split("/").filter(Boolean);
+    for (let i = 0; i + 1 < segs.length; i++) {
+      if ((segs[i] === "thread" || segs[i] === "c" || segs[i] === "chat") && segs[i + 1].trim()) return segs[i + 1].trim();
+    }
+  } catch { /* URL tidak valid = tanpa ID */ }
+  return null;
+}
+
 function seedState() {
   const now = Date.now();
   return {
@@ -48,7 +65,9 @@ function seedState() {
     activeAccount: null,
     workflowMode: "parallel",
     // Utas tetap terverifikasi (Titus); anggota lain terikat dari
-    // threadUrl balasan protocol pertamanya.
+    // threadUrl balasan protocol pertamanya. Giliran grup hanya dikirim
+    // bila utas terikatnya ber-ID (butir 5 panen, samakan kursi Titus);
+    // tanpa itu giliran gagal terlihat, bukan mendarat di chat utama.
     threadBindings: { "web-titus-annaeus-secundus": "https://muse.ai/thread/00b76c1a-e7a3-4240-9dd1-14743e3b5c69" },
     messages: [{
       id: randomUUID(), role: "assistant", sender: keyOf("Albedo"), senderName: "Albedo",
@@ -361,9 +380,22 @@ async function runJob(job) {
     job.current = { uuid: turn.uuid, closing, bubbleId: bubble.id };
     await save(); pushSnapshot(); // checkpoint SEBELUM pengiriman
     const cookie = cookies[turn.uuid];
+    const bound = state.threadBindings[turn.uuid] || null;
     if (!cookie) {
       bubble.status = "needs_auth"; bubble.error = "needs_auth";
       bubble.content = "Belum login di server web. Tempel cookie sesi akun ini lewat menu akun agar bisa menjawab dari web.";
+    } else if (bound && !extractMuseChatId(bound)) {
+      // Utas tetap tersimpan tanpa ID = chat utama: jangan kirim.
+      bubble.status = "error";
+      bubble.error = `Tujuan pesan tidak cocok: utas tetap tersimpan (${bound}) bukan utas ber-ID. Prompt tidak dikirim.`;
+      bubble.content = bubble.error;
+    } else if (!bound) {
+      // Semua kursi diverifikasi ID utasnya seperti kursi Titus: tanpa
+      // utas tetap ber-ID, giliran grup tidak dikirim ke chat utama.
+      // Pulihkan ikatan lewat satu chat langsung anggota ini di web.
+      bubble.status = "error";
+      bubble.error = `Tujuan pesan tidak terverifikasi: ${alias} belum punya utas tetap ber-ID di web. Prompt tidak dikirim ke chat utama. Buka chat langsung anggota ini sekali agar utasnya terikat, lalu coba lagi.`;
+      bubble.content = bubble.error;
     } else {
       bubble.status = "streaming"; pushSnapshot();
       const res = await bridgeCall(
@@ -377,7 +409,7 @@ async function runJob(job) {
         } else {
           job.seenReplies.push(replyKey);
           bubble.content = res.text.trim(); bubble.status = "done"; bubble.error = null;
-          if (res.threadUrl) state.threadBindings[turn.uuid] = res.threadUrl;
+          if (res.threadUrl && extractMuseChatId(res.threadUrl)) state.threadBindings[turn.uuid] = res.threadUrl;
           if (!closing && mode !== "parallel") {
             for (const m of mentionedIn(bubble.content, turn.uuid)) {
               const u = keyOf(m).uuid;
@@ -618,6 +650,7 @@ async function handleInvoke(cmd, args = {}) {
       if (!msg || !uuid) throw new Error("Bubble balasan tidak ditemukan.");
       const bound = state.threadBindings[uuid];
       if (!bound) throw new Error("Anggota ini belum punya utas tetap terikat di web; sinkronkan balasan belum bisa.");
+      if (!extractMuseChatId(bound)) throw new Error("Utas tetap tersimpan anggota ini bukan utas ber-ID; sinkronkan balasan belum bisa.");
       if (!cookies[uuid]) throw new Error("Belum login di server web untuk akun anggota ini.");
       const lastUser = [...state.messages].reverse().find((m) => m.role === "user");
       bridgeCall({ cmd: "fetch_reply", cookie: cookies[uuid], boundThreadUrl: bound, promptHint: lastUser?.content || "" })
@@ -670,6 +703,8 @@ async function handleInvoke(cmd, args = {}) {
       if (!cookie) throw new Error("Belum login di server web untuk akun anggota ini; tempel dulu cookie sesinya lewat menu akun.");
       state.directChats ||= {};
       const chat = (state.directChats[uuid] ||= { messages: [], threadUrl: state.threadBindings[uuid] || null });
+      const boundDirect = chat.threadUrl || state.threadBindings[uuid] || null;
+      if (boundDirect && !extractMuseChatId(boundDirect)) throw new Error(`Tujuan pesan tidak cocok: utas tetap tersimpan (${boundDirect}) bukan utas ber-ID. Pesan tidak dikirim.`);
       chat.messages.push({
         id: randomUUID(), role: "user", sender: null, senderName: "Salim-sama",
         content, createdAtMs: Date.now(), status: "done", targets: [], error: null,
@@ -686,7 +721,7 @@ async function handleInvoke(cmd, args = {}) {
       );
       if (res.status === "ok" && res.text?.trim()) {
         bubble.content = res.text.trim(); bubble.status = "done"; bubble.error = null;
-        if (res.threadUrl) { chat.threadUrl = res.threadUrl; state.threadBindings[uuid] = res.threadUrl; }
+        if (res.threadUrl && extractMuseChatId(res.threadUrl)) { chat.threadUrl = res.threadUrl; state.threadBindings[uuid] = res.threadUrl; }
       } else {
         bubble.status = res.status === "needs_auth" ? "needs_auth" : "error";
         bubble.error = res.error || "Pengiriman protocol gagal tanpa alasan dari daemon.";

@@ -5993,6 +5993,12 @@ mod tests {
       Some("q-1")
     );
     assert_eq!(extract_muse_chat_id("https://muse.ai/"), None);
+    // Chat utama / URL tanpa ID utas bukan tujuan yang terverifikasi
+    // (butir 5 panen: semua kursi dicek ID utasnya seperti kursi Titus).
+    assert_eq!(extract_muse_chat_id("https://muse.ai/chat"), None);
+    assert_eq!(extract_muse_chat_id("https://muse.ai/thread/"), None);
+    assert_eq!(extract_muse_chat_id(""), None);
+    assert_eq!(extract_muse_chat_id("https://muse.ai/?chatId="), None);
   }
   #[test]
   fn extract_history_latest_reply_after_prompt() {
