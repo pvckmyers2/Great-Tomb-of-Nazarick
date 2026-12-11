@@ -11978,7 +11978,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
         </div>
       </div>
       <div class="group-header-actions wx-group-hdr-ops">
-        <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
         <button id="group-knowledge-btn" class="wx-hdr-btn ${knowledgeCount > 0 ? "active" : ""}" type="button" title="${tHtml("共享上下文与技能")}">${tHtml("知识库{0}", knowledgeCount > 0 ? ` (${knowledgeCount})` : "")}</button>
       </div>
     </div>
@@ -12040,9 +12039,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
         </div>
         <div class="wx-mob-group-right">
           ${isNazDewan ? `<button class="naz-header-anggota-btn" data-mobile-tab="contacts" type="button" aria-label="Anggota Dewan">${ICON_CONTACTS}<span class="naz-header-anggota-count">${activeGroup.members.length}</span></button>` : ""}
-          <button id="group-copy-all-btn" class="wx-hdr-btn icon-only" type="button" title="${tHtml("复制全部对话")}" aria-label="${tHtml("复制全部对话")}">${ICON_COPY}</button>
-          <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
-          <button id="mobile-group-tools-toggle-btn" class="wx-hdr-btn icon-only ${mobileGroupToolsOpen ? "active" : ""}" type="button" title="${tHtml("群成员与工具")}">${ICON_MORE_DOTS}</button>
         </div>
       </div>
       ${
@@ -12222,7 +12218,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <input id="group-file-input" type="file" multiple hidden />
           <div class="group-input-row">
             <button id="group-attach-btn" class="btn direct-attach-btn" type="button" title="${tHtml("添加图片、视频或文件（支持拖拽与粘贴，单次最多 3 个，单文件 ≤ 20MB）")}" ${groupSending ? "disabled" : ""}>+</button>
-            <button id="naz-add-task-btn" class="btn naz-add-task-btn" type="button" title="Buat kartu Tugas resmi" ${groupSending ? "disabled" : ""}>+ Tugas</button>
             <textarea
               id="group-chat-input"
               class="group-chat-input"

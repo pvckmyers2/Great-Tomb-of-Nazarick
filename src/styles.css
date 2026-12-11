@@ -11799,6 +11799,11 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-composer .direct-attach-btn,
 .group-composer textarea.group-chat-input,
 .group-composer .group-send-btn.naz-send-icon{background:#18151C!important;border:1px solid #C9A227!important}
+/* Tombol lampiran (+) disesuaikan dengan tombol enter desain 4 (perintah
+   Salim-sama 20:46 WIB via Yuri, koordinasi Albedo 20:48 WIB): sama-sama
+   kotak membulat 42px, ungu gelap #18151C, border emas, ikon emas —
+   sebelumnya 32px lingkaran, lebih kecil dari tombol kirim 42px. */
+.group-composer .direct-attach-btn{width:42px;height:42px;flex:0 0 42px;padding:0;display:grid;place-items:center;border-radius:13px!important;font-size:20px;line-height:1}
 .group-composer .direct-attach-btn{color:#D4AF37!important}
 .group-composer .group-send-btn.naz-send-icon{color:#D4AF37!important}
 .group-composer .group-send-btn.naz-send-icon:hover:not(:disabled){background:#1D1924!important}
