@@ -11792,6 +11792,11 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-progress-name{font-family:Cinzel,serif;font-size:17px;font-weight:700;letter-spacing:.05em;color:var(--naz-ivory);margin:2px 0 8px;word-break:break-word}
 .naz-progress-bar{height:8px;border-radius:999px;background:rgba(11,11,14,.6);border:1px solid rgba(201,162,39,.45);overflow:hidden;margin:0 0 10px}
 .naz-progress-bar span{display:block;height:100%;background:linear-gradient(90deg,var(--naz-gold),var(--naz-gold2));border-radius:999px}
+/* Banner kunci tabrakan sesi: akun sedang giliran di grup, chat pribadi terkunci. */
+.naz-lock-banner{margin:10px 12px 0;padding:10px 12px;border-radius:10px;border:1px solid rgba(201,162,39,.55);background:rgba(201,162,39,.12);color:var(--naz-ivory);font-size:13.5px;line-height:1.5}
+.naz-lock-banner strong{color:#F2D98C}
+.naz-lock-banner-done{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.naz-lock-banner-done .btn{flex:none}
 .naz-progress-subs{display:flex;flex-direction:column}
 .naz-progress-sub{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid rgba(201,162,39,.18)}
 .naz-progress-sub-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}

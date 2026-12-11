@@ -864,6 +864,9 @@ function renderMessageMediaHtml(
 }
 
 let directTopicsOpen = false;
+// Pratinjau chat pribadi terkunci: akun sedang giliran di grup, dibuka
+// tanpa switch_account agar tidak crash (perbaikan tabrakan sesi 2026-12-11).
+let lockedDirectPreview: { providerId: ProviderId; uuid: string } | null = null;
 let pendingScrollMessageId: string | null = null;
 let dashboardProviderFilter = "all";
 let dashboardStatusFilter: "all" | "alerts" | "available" = "all";
@@ -9806,6 +9809,18 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
   const hasBusyMsg = allMessages.some(
     (m) => m.status === "sending" || m.status === "streaming" || m.status === "queued"
   );
+  // Pengunci tabrakan sesi (perbaikan crash 2026-12-11): akun yang sedang
+  // giliran di grup — chat pribadinya terkunci (banner + composer nonaktif),
+  // bukan crash. Bila giliran sudah selesai, pratinjau terkunci menawarkan
+  // tombol Masuk chat.
+  const groupTurn = nazGroupTurnForAccount(state, cfg.providerId, cfg.uuid);
+  const isLockedPreview =
+    lockedDirectPreview?.providerId === cfg.providerId && lockedDirectPreview?.uuid === cfg.uuid;
+  const lockBannerHtml = groupTurn
+    ? `<div class="naz-lock-banner" role="alert"><strong>${escapeHtml(groupTurn.alias)} sedang membalas di grup ${escapeHtml(groupTurn.groupName)}.</strong> Chat pribadi terkunci sampai gilirannya selesai — belum bisa mengirim.</div>`
+    : isLockedPreview
+      ? `<div class="naz-lock-banner naz-lock-banner-done" role="status">Giliran ${escapeHtml(cfg.displayName)} di grup sudah selesai. <button id="locked-direct-enter-btn" class="btn mini-test-btn primary" type="button">Masuk chat</button></div>`
+      : "";
 
   const isMobile = isMobilePlatform(state.platform);
   let prevDirectMsgMs: number | null = null;
@@ -10077,24 +10092,26 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
       }
       ${cfg.drawerHtml ?? ""}
       ${cueStageError ? `<div class="update-error-box cue-direct-err" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
+      ${lockBannerHtml}
       <div class="group-messages" data-chat-scroll-key="direct:${escapeHtml(cfg.providerId)}:${escapeHtml(cfg.uuid)}">${msgsHtml}</div>
       <div class="group-composer cue-direct-composer">
         ${attachRowHtml}
         <input id="direct-file-input" type="file"${fileAcceptAttr} multiple hidden />
         <div id="direct-slash-menu" class="group-mention-menu slash-menu" hidden></div>
         <div class="group-input-row">
-          <button id="direct-attach-btn" class="btn direct-attach-btn" type="button" title="${escapeHtml(attachTitle)}" ${cueDirectSending ? "disabled" : ""}>+</button>
+          <button id="direct-attach-btn" class="btn direct-attach-btn" type="button" title="${escapeHtml(attachTitle)}" ${cueDirectSending || groupTurn ? "disabled" : ""}>+</button>
           <textarea
             id="cue-direct-input"
             class="group-chat-input"
             rows="${isMobile ? 1 : 2}"
             maxlength="20000"
             placeholder="${escapeHtml(inputPlaceholder)}"
+            ${groupTurn ? "disabled" : ""}
           >${escapeHtml(draftVal)}</textarea>
           ${
             hasBusyMsg
               ? `<button id="cue-direct-stop-btn" class="btn danger-outline group-send-btn" type="button" data-stop-msg-id="${escapeHtml(allMessages.slice().reverse().find((m) => m.status === "sending" || m.status === "streaming" || m.status === "queued")?.id ?? "")}">${tHtml("停止")}</button>`
-              : `<button id="cue-direct-send-btn" class="btn primary group-send-btn naz-send-icon" type="button" title="${escapeHtml(cueDirectSending ? t("发送中…") : t("发送"))}" aria-label="${escapeHtml(cueDirectSending ? t("发送中…") : t("发送"))}" ${cueDirectSending ? "disabled" : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5M4 15h10a6 6 0 0 0 6-6V4"/></svg></button>`
+              : `<button id="cue-direct-send-btn" class="btn primary group-send-btn naz-send-icon" type="button" title="${escapeHtml(cueDirectSending ? t("发送中…") : t("发送"))}" aria-label="${escapeHtml(cueDirectSending ? t("发送中…") : t("发送"))}" ${cueDirectSending || groupTurn ? "disabled" : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5M4 15h10a6 6 0 0 0 6-6V4"/></svg></button>`
           }
         </div>
       </div>
@@ -11130,12 +11147,38 @@ function renderMessageTextWithMentions(content: string, memberAliases: string[])
   return out || renderPlainTextWithMentions(content, memberAliases);
 }
 
+// Akun yang sedang giliran di grup (balasannya berstatus queued/sending/
+// streaming): dipakai pengunci chat pribadi (perbaikan crash tabrakan sesi
+// 2026-12-11). Bukan soal baterai: baterai HP Salim-sama sudah Unrestricted.
+function nazGroupTurnForAccount(
+  state: ManagerSnapshot,
+  providerId: string,
+  uuid: string
+): { alias: string; groupName: string } | null {
+  const key: AccountKey = { providerId: providerId as ProviderId, uuid };
+  for (const g of state.groupChats) {
+    const hit = g.messages.some(
+      (m) =>
+        m.role === "assistant" &&
+        m.sender &&
+        sameAccountKey(baseMemberKey(m.sender), baseMemberKey(key)) &&
+        (m.status === "queued" || m.status === "sending" || m.status === "streaming")
+    );
+    if (hit) {
+      return { alias: resolveMemberMeta(state, key).alias, groupName: g.name };
+    }
+  }
+  return null;
+}
+
 // Lawan bicara terakhir di grup: alias pengirim balasan asisten terakhir.
+// Hanya balasan yang sudah tampil utuh yang dihitung (status done dan isi
+// tidak kosong) — sama seperti penegakan di Rust dan web/server.mjs.
 // Dipakai petunjuk tujuan pesan tanpa @ (aturan tujuan lolos review 10 Des).
 function nazLastInterlocutorAlias(state: ManagerSnapshot, group: GroupChatRecord): string | null {
   for (let i = group.messages.length - 1; i >= 0; i -= 1) {
     const m = group.messages[i];
-    if (m.role === "assistant" && m.sender) {
+    if (m.role === "assistant" && m.status === "done" && m.content.trim().length > 0 && m.sender) {
       return resolveMemberMeta(state, m.sender).alias || null;
     }
   }
@@ -13400,6 +13443,23 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const rawUuid = btn.dataset.jumpUuid;
       if (!pid || !rawUuid) return;
       const uuid = pid === "cue" ? parseCueRoleUuid(rawUuid).baseUuid : rawUuid;
+      // Pengunci tabrakan sesi (perbaikan crash 2026-12-11): anggota yang
+      // sedang membalas di grup dibuka chat pribadinya sebagai pratinjau
+      // terkunci — tanpa switch_account, agar app tidak crash. Pemberitahuan
+      // tampil di dalam chat pribadi itu, bukan hanya toast.
+      const busyTurn = nazGroupTurnForAccount(state, pid, uuid);
+      if (busyTurn) {
+        lockedDirectPreview = { providerId: pid as ProviderId, uuid };
+        if (snapshot) {
+          snapshot = {
+            ...snapshot,
+            notice: `${busyTurn.alias} sedang membalas di grup ${busyTurn.groupName} — chat pribadinya terkunci sampai gilirannya selesai.`,
+          };
+        }
+        await setModal({ kind: "cue-auth", providerId: pid as ProviderId, uuid });
+        return;
+      }
+      lockedDirectPreview = null;
       viewMode = "provider";
       const alreadyWarm = state.warmAccounts.some(
         (k) => k.providerId === pid && k.uuid === uuid
@@ -16471,6 +16531,12 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const cueDirectInput = document.querySelector<HTMLTextAreaElement>("#cue-direct-input");
     const submitCueDirect = async () => {
       if (cueDirectSending || document.querySelector("#cue-direct-stop-btn")) return;
+      // Pengunci tabrakan sesi: jangan kirim ke akun yang sedang giliran di grup.
+      if (nazGroupTurnForAccount(state, activeDirectPid, activeCueUuid)) {
+        cueStageError = `${activeDirectTarget?.displayName ?? "Anggota ini"} sedang membalas di grup — chat pribadinya terkunci sampai gilirannya selesai.`;
+        rerenderPreservingScroll();
+        return;
+      }
       const baseText = (cueDirectDrafts[activeDraftKey] ?? cueDirectInput?.value ?? "").trim();
       const files = directAttachedFiles[activeDraftKey] ?? [];
       if (!baseText && files.length === 0) return;
@@ -16563,6 +16629,22 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
     document.querySelector("#cue-direct-send-btn")?.addEventListener("click", () => {
       void submitCueDirect();
+    });
+    // Pratinjau terkunci: giliran grup sudah selesai, masuk ke chat pribadi
+    // yang sesungguhnya (switch_account baru aman sekarang).
+    document.querySelector("#locked-direct-enter-btn")?.addEventListener("click", async () => {
+      if (!lockedDirectPreview) return;
+      const { providerId, uuid } = lockedDirectPreview;
+      lockedDirectPreview = null;
+      const ok = await callCommand("switch_account", { providerId, uuid });
+      if (ok && isMobilePlatform(state.platform)) {
+        const refreshed = snapshot?.accounts.find(
+          (a) => a.providerId === providerId && a.uuid === uuid
+        );
+        if (usesNativeDirectStage(refreshed)) {
+          await setModal({ kind: "cue-auth", providerId, uuid });
+        }
+      }
     });
     document.querySelector("#direct-topics-toggle-btn")?.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -18157,6 +18239,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector("#modal-cancel-btn")?.addEventListener("click", async () => {
     if (isModalCloseBlocked(modal)) return;
+    lockedDirectPreview = null;
     await closeCurrentModal();
   });
 

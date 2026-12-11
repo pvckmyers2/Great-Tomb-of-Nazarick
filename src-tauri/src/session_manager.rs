@@ -7799,6 +7799,7 @@ impl SessionManager {
     raw_provider: &str,
   ) -> Result<ManagerSnapshot, String> {
     let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
+
     let next_seq = self.current_seq.fetch_add(1, Ordering::SeqCst) + 1;
 
 
@@ -13595,6 +13596,15 @@ impl SessionManager {
       provider_id: provider_id.clone(),
       uuid: uuid.clone(),
     };
+    // Pengunci tabrakan sesi (perbaikan crash 2026-12-11): akun yang sedang
+    // giliran di grup tidak boleh dikirimi pesan langsung sampai gilirannya
+    // selesai — dua giliran protocol bersamaan di satu akun yang sama.
+    {
+      let locked = self.inner.lock().await;
+      if let Some(group_name) = Self::group_turn_lock_info_locked(&locked, &key) {
+        return Err(Self::group_turn_locked_message(&locked, &key, &group_name));
+      }
+    }
     let (proxy_url, timezone, external_agent, bound_thread_url, last_remote_event_id, context_prompt, user_msg_id, assistant_msg_id, snap) = {
       let mut locked = self.inner.lock().await;
       let (alias, proxy_url, timezone, external_agent, active_cue_agent) = if provider_id.is_external() {
@@ -21007,6 +21017,17 @@ impl SessionManager {
 
     let next_seq = self.current_seq.fetch_add(1, Ordering::SeqCst) + 1;
 
+    // Pengunci tabrakan sesi (perbaikan crash 2026-12-11): akun yang sedang
+    // giliran di grup tidak boleh dibuka sesi pribadinya — membuka sesi
+    // yang sama selagi giliran protocol berjalan membuat app crash di HP.
+    // Pengecualian: cold start / pemulihan internal, bukan bukaan oleh user.
+    if !is_cold_start {
+      let locked = self.inner.lock().await;
+      if let Some(group_name) = Self::group_turn_lock_info_locked(&locked, &key) {
+        return Err(Self::group_turn_locked_message(&locked, &key, &group_name));
+      }
+    }
+
     // Tombol "Lihat" (switch_account) wajib membuka utas tetap anggota,
     // bukan entry/main chat: titipkan URL utas resmi/tersimpan sebagai
     // pending_open_urls yang dikonsumsi open_mobile_session/desktop.
@@ -26440,8 +26461,11 @@ impl SessionManager {
   }
 
   // Lawan bicara terakhir di grup ini: pengirim balasan asisten terakhir
-  // yang masih menjadi anggota eligible. Dipakai aturan tujuan pesan
-  // untuk pesan tanpa @ di luar mode Commander.
+  // yang masih menjadi anggota eligible. Hanya balasan yang sudah tampil
+  // utuh yang dihitung (status Done dan isi tidak kosong) — gelembung
+  // Queued/Sending/Streaming/Error/NeedsAuth tidak pernah menjadi lawan
+  // bicara. Dipakai aturan tujuan pesan untuk pesan tanpa @ di luar mode
+  // Commander.
   fn last_group_interlocutor_locked(
     locked: &InnerState,
     group_id: &str,
@@ -26457,6 +26481,8 @@ impl SessionManager {
       .iter()
       .rev()
       .filter(|m| m.role == "assistant")
+      .filter(|m| m.status == GroupReplyStatus::Done)
+      .filter(|m| !m.content.trim().is_empty())
       .filter_map(|m| m.sender.clone())
       .find(|k| eligible_members.iter().any(|(ek, _)| ek == k))
       .and_then(|k| {
@@ -26465,6 +26491,51 @@ impl SessionManager {
           .find(|(ek, _)| ek == &k)
           .cloned()
       })
+  }
+
+  // Akun yang sedang giliran di grup: ada pesan grup darinya berstatus
+  // queued/sending/streaming, atau (desktop) tercatat di
+  // in_flight_group_members. Mengembalikan nama grupnya (kosong bila
+  // hanya diketahui dari map in-flight). Dipakai pengunci chat pribadi
+  // (perbaikan crash tabrakan sesi 2026-12-11): akun yang sedang giliran
+  // tidak boleh dibuka sesi pribadinya dan tidak boleh dikirimi pesan
+  // langsung sampai gilirannya selesai.
+  fn group_turn_lock_info_locked(locked: &InnerState, key: &AccountKey) -> Option<String> {
+    let base = base_account_key(key);
+    for g in &locked.store.group_chats {
+      let hit = g.messages.iter().any(|m| {
+        m.role == "assistant"
+          && m
+            .sender
+            .as_ref()
+            .is_some_and(|s| base_account_key(s) == base)
+          && matches!(
+            m.status,
+            GroupReplyStatus::Queued | GroupReplyStatus::Sending | GroupReplyStatus::Streaming
+          )
+      });
+      if hit {
+        return Some(g.name.clone());
+      }
+    }
+    #[cfg(desktop)]
+    if locked.in_flight_group_members.contains_key(key) {
+      return Some(String::new());
+    }
+    None
+  }
+
+  // Pesan kunci untuk akun yang sedang giliran di grup.
+  fn group_turn_locked_message(locked: &InnerState, key: &AccountKey, group_name: &str) -> String {
+    let alias = Self::resolve_member_alias_locked(locked, key)
+      .filter(|a| !a.trim().is_empty())
+      .unwrap_or_else(|| key.uuid.clone());
+    let where_text = if group_name.trim().is_empty() {
+      "grup".to_string()
+    } else {
+      format!("grup {}", group_name.trim())
+    };
+    format!("{alias} sedang membalas di {where_text} — chat pribadinya terkunci sampai gilirannya selesai.")
   }
 
   // Koordinator Dewan: Albedo bila ia anggota grup ini.
@@ -35222,6 +35293,154 @@ mod tests {
     .unwrap();
     assert_eq!(routed_bubble.len(), 1);
     assert_eq!(routed_bubble[0].0, h2);
+
+    drop(locked);
+    let _ = std::fs::remove_dir_all(&temp_dir);
+  }
+
+  // Penegakan Commander + aturan tujuan pesan (panen v1 butir 0,
+  // 2026-12-11): tanpa @, Commander -> koordinator dulu; mode lain ->
+  // lawan bicara terakhir (hanya balasan Done berisi); tidak ada lawan
+  // bicara -> Albedo. Bukan siaran ke semua anggota.
+  #[tokio::test]
+  async fn resolve_group_dispatch_targets_commander_and_last_interlocutor() {
+    let temp_dir = std::env::temp_dir().join(format!("maam-targeting-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let mgr = SessionManager::new(temp_dir.clone());
+
+    let albedo = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000611".to_string(),
+    };
+    let demiurge = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000612".to_string(),
+    };
+    let cz = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000613".to_string(),
+    };
+    let mut a_albedo = make_test_account(ProviderId::muse(), &albedo.uuid, "Albedo");
+    a_albedo.auth_state = AuthState::Authenticated;
+    let mut a_demiurge = make_test_account(ProviderId::muse(), &demiurge.uuid, "Demiurge");
+    a_demiurge.auth_state = AuthState::Authenticated;
+    let mut a_cz = make_test_account(ProviderId::muse(), &cz.uuid, "CZ");
+    a_cz.auth_state = AuthState::Authenticated;
+
+    let msg = |id: &str, sender: AccountKey, status: GroupReplyStatus, content: &str| {
+      GroupChatMessage {
+        id: id.to_string(),
+        role: "assistant".to_string(),
+        sender: Some(sender),
+        sender_name: String::new(),
+        content: content.to_string(),
+        created_at_ms: 1,
+        status,
+        targets: Vec::new(),
+        error: None,
+        stage_label: None,
+        hop_depth: 0,
+        auto_routed_channel: None,
+        media: Vec::new(),
+        pending_approval: None,
+        remote_id: None,
+        note_actions: Vec::new(),
+      }
+    };
+    let group = |id: &str, mode: GroupWorkflowMode, commander: Option<AccountKey>, messages: Vec<GroupChatMessage>| {
+      GroupChatRecord {
+        id: id.to_string(),
+        name: id.to_string(),
+        members: vec![albedo.clone(), demiurge.clone(), cz.clone()],
+        created_at_ms: 1,
+        messages,
+        shared_context: String::new(),
+        shared_skills: Vec::new(),
+        member_roles: Vec::new(),
+        workflow_mode: mode,
+        max_relay_hops: 2,
+        commander,
+        thread_bindings: Vec::new(),
+      }
+    };
+
+    let mut locked = mgr.inner.lock().await;
+    locked.store.accounts = vec![a_albedo, a_demiurge, a_cz];
+    locked.store.group_chats.push(group(
+      "g-cmd-1",
+      GroupWorkflowMode::Commander,
+      None,
+      vec![
+        msg("m1", demiurge.clone(), GroupReplyStatus::Done, "Siap, Salim-sama."),
+        msg("m2", cz.clone(), GroupReplyStatus::Streaming, "sedang mengetik…"),
+      ],
+    ));
+    locked.store.group_chats.push(group(
+      "g-cmd-2",
+      GroupWorkflowMode::Commander,
+      Some(demiurge.clone()),
+      Vec::new(),
+    ));
+    locked.store.group_chats.push(group(
+      "g-par-1",
+      GroupWorkflowMode::Parallel,
+      None,
+      vec![
+        msg("m1", demiurge.clone(), GroupReplyStatus::Done, "Siap, Salim-sama."),
+        msg("m2", cz.clone(), GroupReplyStatus::Error, ""),
+        msg("m3", cz.clone(), GroupReplyStatus::Streaming, "…"),
+      ],
+    ));
+    locked.store.group_chats.push(group(
+      "g-par-2",
+      GroupWorkflowMode::Parallel,
+      None,
+      Vec::new(),
+    ));
+
+    let route = |locked: &mut InnerState,
+                 group_id: &str,
+                 content: &str,
+                 eligible: &[(AccountKey, String)]| {
+      SessionManager::resolve_group_dispatch_targets_locked(
+        locked, group_id, content, eligible, None, None, None, 10_000,
+      )
+      .unwrap()
+    };
+
+    // Commander tanpa @ -> Albedo, walau Demiurge lawan bicara terakhir.
+    let eligible_cmd = SessionManager::collect_group_eligible_members_locked(&locked, 0);
+    let routed = route(&mut *locked, "g-cmd-1", "laporkan status", &eligible_cmd);
+    assert_eq!(routed.len(), 1);
+    assert_eq!(routed[0].0, albedo);
+    // Commander + @Demiurge -> Demiurge.
+    let routed = route(&mut *locked, "g-cmd-1", "@Demiurge periksa ini", &eligible_cmd);
+    assert_eq!(routed.len(), 1);
+    assert_eq!(routed[0].0, demiurge);
+    // Commander dengan komandan tercatat -> komandan itu dulu.
+    let eligible_cmd2 = SessionManager::collect_group_eligible_members_locked(&locked, 1);
+    let routed = route(&mut *locked, "g-cmd-2", "laporkan status", &eligible_cmd2);
+    assert_eq!(routed.len(), 1);
+    assert_eq!(routed[0].0, demiurge);
+
+    // Parallel tanpa @ -> lawan bicara terakhir yang balasannya Done
+    // berisi (Demiurge); gelembung Error/kosong dan Streaming CZ dilewati.
+    let eligible_par = SessionManager::collect_group_eligible_members_locked(&locked, 2);
+    let routed = route(&mut *locked, "g-par-1", "lanjutkan", &eligible_par);
+    assert_eq!(routed.len(), 1);
+    assert_eq!(routed[0].0, demiurge);
+    // Parallel + @CZ -> CZ.
+    let routed = route(&mut *locked, "g-par-1", "@CZ periksa ini", &eligible_par);
+    assert_eq!(routed.len(), 1);
+    assert_eq!(routed[0].0, cz);
+    // Parallel tanpa riwayat -> Albedo.
+    let eligible_par2 = SessionManager::collect_group_eligible_members_locked(&locked, 3);
+    let routed = route(&mut *locked, "g-par-2", "halo", &eligible_par2);
+    assert_eq!(routed.len(), 1);
+    assert_eq!(routed[0].0, albedo);
+    // Panggilan semua anggota tetap siaran ke semua.
+    let routed = route(&mut *locked, "g-par-1", "semua anggota dengarkan", &eligible_par);
+    assert_eq!(routed.len(), 3);
 
     drop(locked);
     let _ = std::fs::remove_dir_all(&temp_dir);

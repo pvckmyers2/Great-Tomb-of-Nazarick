@@ -197,10 +197,18 @@ function targetsFor(content, mode) {
   });
   if (mentioned.length) return mentioned.map(keyOf);
   if (mode === "commander") return [keyOf("Albedo")];
-  const last = [...state.messages].reverse().find((m) => m.role === "assistant" && m.sender?.uuid);
+  const last = [...state.messages].reverse().find((m) => m.role === "assistant" && m.status === "done" && m.content?.trim() && m.sender?.uuid);
   const lastAlias = last && aliasOf(last.sender.uuid);
   if (lastAlias) return [keyOf(lastAlias)];
   return [keyOf("Albedo")];
+}
+
+// Akun yang sedang giliran di grup (bubble queued/sending/streaming):
+// pengunci chat pribadi, cerminan backend native (perbaikan crash 2026-12-11).
+function groupTurnFor(uuid) {
+  const busy = state.messages.find((m) => m.role === "assistant" && m.sender?.uuid === uuid
+    && (m.status === "queued" || m.status === "sending" || m.status === "streaming"));
+  return busy ? (aliasOf(uuid) || "Anggota ini") : null;
 }
 
 // --- Jembatan protocol (sidecar Rust) ---
@@ -562,7 +570,11 @@ async function handleInvoke(cmd, args = {}) {
     case "switch_account":
       // Klik akun harus benar-benar membuka chat akun: catat akun aktif
       // dan lepas grup aktif, kalau tidak frontend tetap di view grup.
+      // Pengunci tabrakan sesi: akun yang sedang giliran di grup tidak
+      // dibuka sesi pribadinya sampai gilirannya selesai.
       if (args.uuid) {
+        const busyAlias = groupTurnFor(args.uuid);
+        if (busyAlias) throw new Error(`${busyAlias} sedang membalas di grup — chat pribadinya terkunci sampai gilirannya selesai.`);
         state.activeAccount = { providerId: args.providerId || "muse", uuid: args.uuid };
         state.activeGroupId = null;
         save();
@@ -652,6 +664,8 @@ async function handleInvoke(cmd, args = {}) {
       const target = allAccounts().find((a) => a.uuid === uuid);
       if (!target) throw new Error("Akun tujuan tidak dikenal.");
       if (!content) throw new Error("Pesan kosong.");
+      const busyAlias = groupTurnFor(uuid);
+      if (busyAlias) throw new Error(`${busyAlias} sedang membalas di grup — chat pribadinya terkunci sampai gilirannya selesai.`);
       const cookie = cookies[uuid];
       if (!cookie) throw new Error("Belum login di server web untuk akun anggota ini; tempel dulu cookie sesinya lewat menu akun.");
       state.directChats ||= {};
