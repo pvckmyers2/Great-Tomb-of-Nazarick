@@ -11467,6 +11467,32 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
    latar hitam, ikon outline 23px, label 11px tebal kapital, aktif = emas
    + garis emas 34x3 di atas ikon; nonaktif abu. Tanpa latar ungu membulat. */
 .wx-mobile .mobile-bottom-nav{background:#0B0B0E!important;border-top:1px solid rgba(201,162,39,.45)!important}
+/* Hitam v3 di semua halaman mobile (perintah Salim-sama 17:28 WIB, butir 2 & 4):
+   variabel permukaan .wx-mobile bawaan adalah tema TERANG (#ededed / #ffffff)
+   dan baru gelap bila data-theme="dark" — itu yang terlihat tidak hitam di
+   perangkat. Paksa ke hitam v3 apa pun tema sistem: halaman+bilah #0B0B0E,
+   permukaan/daftar #0B0B0E, bidang isi (cari/komposer) #18151C (PANEL v3).
+   Menu cepat "+" juga dihitamkan. Gelembung tidak disentuh di sini — sudah
+   seragam #1D1924 lewat aturan 6b7d58a (baris ~11956). */
+.wx-mobile,
+:root[data-theme="dark"] .wx-mobile {
+  --wx-mob-bg: #0B0B0E;
+  --wx-mob-bar: #0B0B0E;
+  --wx-mob-surface: #0B0B0E;
+  --wx-mob-hover: #18151C;
+  --wx-mob-active: #1D1924;
+  --wx-mob-divider: rgba(201,162,39,.18);
+  --wx-mob-search-bg: #18151C;
+  --wx-mob-text: #F5F1E6;
+  --wx-mob-sub: #A0988A;
+  --wx-mob-muted: #8a8272;
+  --wx-mob-accent: #D4AF37;
+  --wx-mob-composer-bg: #0B0B0E;
+}
+:root[data-platform="ios"] #app,
+:root[data-platform="ios"] body { background: #0B0B0E; }
+.wx-mobile .mobile-quick-menu{background:#18151C!important;border:1px solid rgba(201,162,39,.45)!important}
+.wx-mobile .mobile-quick-item{color:#F5F1E6!important}
 .wx-mobile .mobile-nav-item{color:#A0988A!important;font-family:inherit;letter-spacing:.08em;text-transform:uppercase}
 .wx-mobile .mobile-nav-item.active{color:var(--naz-gold2)!important;background:transparent!important;border-radius:0}
 .wx-mobile .mobile-nav-item.active .mobile-nav-line{background:var(--naz-gold2)}
@@ -11484,7 +11510,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-seal{width:44px;height:44px;flex:0 0 44px;border:1.5px solid var(--naz-gold);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--naz-gold2);font-size:20px;background:rgba(42,26,58,.5)}
 .naz-group-head-text{min-width:0}
 .naz-group-sub{color:#b8b0a0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wx-mob-group-header{background:#17142a!important;border-bottom:1px solid rgba(201,162,39,.4)!important}
+.wx-mob-group-header{background:#0B0B0E!important;border-bottom:1px solid rgba(201,162,39,.4)!important}
 .group-chat-title{font-family:Cinzel,serif!important;letter-spacing:.06em;color:var(--naz-ivory)!important}
 .group-msg.member-albedo .group-bubble{background:linear-gradient(180deg,#FFFBEB,#F5F1E6)!important;color:#1C1910!important;border:1px solid rgba(201,162,39,.6)!important;border-radius:18px!important}
 .group-msg.member-albedo .group-bubble *{color:#1C1910!important}
@@ -11494,16 +11520,16 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg-time{margin-left:auto;color:#9a927f;font-size:11px}
 .group-msg-head{display:flex;align-items:center;gap:8px}
 .group-send-btn{background:radial-gradient(circle at 35% 35%,#E6C87E,#C9A227)!important;color:#1c1910!important;border:none!important;border-radius:999px!important;font-weight:700}
-.group-composer textarea,.group-composer input{background:#17142a!important;color:var(--naz-ivory)!important;border:1px solid rgba(201,162,39,.35)!important;border-radius:999px!important}
+.group-composer textarea,.group-composer input{background:#18151C!important;color:var(--naz-ivory)!important;border:1px solid rgba(201,162,39,.35)!important;border-radius:999px!important}
 .naz-page-header{display:flex;align-items:center;gap:12px;background:#0B0B0E!important;border-bottom:1px solid rgba(201,162,39,.4)}
 .naz-page-title{font-family:Cinzel,serif;letter-spacing:.08em;color:var(--naz-ivory)}
 .naz-page-sub{color:#b8b0a0;font-size:12px}
 .naz-settings-btn{margin-left:auto;background:none;border:none;color:var(--naz-gold2);font-size:22px}
 .naz-list-wrap{padding:16px}
 .naz-add-row{display:flex;gap:8px;margin-bottom:14px}
-.naz-add-input{flex:1;background:#17142a;color:var(--naz-ivory);border:1px solid rgba(201,162,39,.4);border-radius:999px;padding:10px 14px}
+.naz-add-input{flex:1;background:#18151C;color:var(--naz-ivory);border:1px solid rgba(201,162,39,.4);border-radius:999px;padding:10px 14px}
 .naz-add-btn{background:var(--naz-gold);color:#1c1910;border:none;border-radius:999px;padding:10px 16px;font-weight:700}
-.naz-list-item{display:flex;justify-content:space-between;gap:10px;background:rgba(42,26,58,.55);border:1px solid rgba(201,162,39,.35);color:var(--naz-ivory);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.naz-list-item{display:flex;justify-content:space-between;gap:10px;background:#18151C;border:1px solid rgba(201,162,39,.35);color:var(--naz-ivory);border-radius:14px;padding:12px 14px;margin-bottom:10px}
 .naz-list-item button{background:none;border:none;color:var(--naz-gold2)}
 .naz-empty{color:#9a927f;text-align:center;padding:28px 0}
 
@@ -11516,8 +11542,8 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-copy-btn{display:inline-flex!important;align-items:center;gap:4px;min-height:32px;padding:5px 10px!important;border-radius:999px!important;border:1px solid rgba(201,162,39,.55)!important;background:rgba(11,11,14,.28)!important;font-size:12px;font-weight:700;cursor:pointer}
 
 /* Perapihan ARSIP/TUGAS + header RUANG seremonial */
-.naz-page-header,.naz-home-header{display:flex;align-items:center;gap:12px;min-height:72px;padding:12px 16px!important;box-sizing:border-box}
-.naz-home-header{background:#17142a!important;border-bottom:1px solid rgba(201,162,39,.4)}
+.naz-page-header,.naz-home-header{display:flex;align-items:center;gap:12px;min-height:60px;padding:12px 16px 8px!important;box-sizing:border-box}
+.naz-home-header{background:#0B0B0E!important;border-bottom:1px solid rgba(201,162,39,.4)}
 .naz-seal-sm{width:40px;height:40px;flex:0 0 40px;font-size:18px}
 .naz-head-text{flex:1;min-width:0}
 .naz-home-title{font-family:Cinzel,serif!important;letter-spacing:.22em;color:var(--naz-gold2)!important;font-size:20px!important;line-height:1.15}
@@ -11621,7 +11647,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg.member-entoma .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}
 
 /* Arsip Keputusan Titus (Ashurbanipal): cari, tanggal, Salin/Hapus */
-.naz-clear-btn{background:rgba(42,26,58,.75)!important;color:#D4AF37!important;border:1px solid rgba(201,162,39,.6)!important}
+.naz-clear-btn{background:#18151C!important;color:#D4AF37!important;border:1px solid rgba(201,162,39,.6)!important}
 .naz-archive-count{color:#cbbd93;font-size:13px;margin:0 2px 12px}
 .naz-archive-item{align-items:flex-start}
 .naz-archive-main{flex:1;min-width:0}
@@ -11672,7 +11698,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-msg.member-aura-mare .group-bubble .group-pin-icon-btn *{color:#FFE9A8!important}
 
 /* Papan Status Albedo */
-.naz-board{margin:14px 14px 6px;background:linear-gradient(180deg,rgba(42,26,58,.75),rgba(11,11,14,.92));border:1px solid rgba(201,162,39,.55);border-radius:18px;padding:16px;color:var(--naz-ivory)}
+.naz-board{margin:14px 14px 6px;background:#18151C;border:1px solid rgba(201,162,39,.55);border-radius:18px;padding:16px;color:var(--naz-ivory)}
 .naz-board-head{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid rgba(201,162,39,.35)}
 .naz-board-title{font-family:Cinzel,serif;letter-spacing:.1em;font-size:17px;font-weight:700;color:var(--naz-gold2)}
 .naz-board-group{padding:12px 0 4px;border-bottom:1px solid rgba(201,162,39,.18)}
@@ -11724,7 +11750,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-filter-label{font-family:Cinzel,serif;letter-spacing:.06em;font-size:12px;font-weight:700;color:#D4AF37;margin:10px 2px 6px}
 .naz-filter-label:first-child{margin-top:0}
 .naz-filter-row{display:flex;flex-wrap:wrap;gap:6px}
-.naz-filter-chip{padding:6px 12px;border-radius:999px;border:1px solid rgba(201,162,39,.5);background:rgba(42,26,58,.55);color:var(--naz-ivory);font-size:12.5px;font-weight:600;cursor:pointer}
+.naz-filter-chip{padding:6px 12px;border-radius:999px;border:1px solid rgba(201,162,39,.5);background:#18151C;color:var(--naz-ivory);font-size:12.5px;font-weight:600;cursor:pointer}
 .naz-filter-chip.active{background:linear-gradient(180deg,var(--naz-gold2),var(--naz-gold));color:#1c1910;border-color:rgba(212,175,55,.9)}
 .naz-filter-note{color:#9a927f;font-size:11.5px;margin:8px 2px 14px}
 .naz-task-card{background:rgba(42,26,58,.55);border:1px solid rgba(201,162,39,.4);color:var(--naz-ivory);border-radius:16px;padding:14px;margin-bottom:12px}
@@ -11751,9 +11777,9 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 
 /* Tombol enter/Kirim desain 4 pilihan Salim-sama: kotak membulat kecil
    ungu gelap, border dan ikon enter emas, tanpa tulisan lebar */
-.group-send-btn.naz-send-icon{width:42px;height:42px;flex:0 0 42px;padding:0;display:grid;place-items:center;background:#24153d!important;color:#D4AF37!important;border:1px solid #C9A227!important;border-radius:13px!important}
+.group-send-btn.naz-send-icon{width:42px;height:42px;flex:0 0 42px;padding:0;display:grid;place-items:center;background:#18151C!important;color:#D4AF37!important;border:1px solid #C9A227!important;border-radius:13px!important}
 .group-send-btn.naz-send-icon svg{width:20px;height:20px;display:block}
-.group-send-btn.naz-send-icon:hover:not(:disabled){background:#2A1A3A!important}
+.group-send-btn.naz-send-icon:hover:not(:disabled){background:#1D1924!important}
 .group-send-btn.naz-send-icon:disabled{opacity:.45;cursor:default}
 .mobile-shell .group-send-btn.naz-send-icon{width:42px;height:42px;padding:0}
 
@@ -11766,20 +11792,22 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 
 /* Composer satu set warna + font ketik biasa seperti Muse (perintah
    Salim-sama 20:33 WIB): tombol lampiran +, kotak teks, dan tombol enter
-   desain 4 memakai latar ungu gelap dan border emas yang sama persis;
+   desain 4 memakai latar yang sama persis; latar dipindah dari ungu gelap
+   ke PANEL hitam v3 #18151C (perintah 17:28 WIB butir 2) — bentuk kotak
+   membulat 42px, border emas, dan ikon enter tidak berubah;
    teks ketik dan placeholder sans-serif sistem 16px, bukan serif. */
 .group-composer .direct-attach-btn,
 .group-composer textarea.group-chat-input,
-.group-composer .group-send-btn.naz-send-icon{background:#17142a!important;border:1px solid #C9A227!important}
+.group-composer .group-send-btn.naz-send-icon{background:#18151C!important;border:1px solid #C9A227!important}
 .group-composer .direct-attach-btn{color:#D4AF37!important}
 .group-composer .group-send-btn.naz-send-icon{color:#D4AF37!important}
-.group-composer .group-send-btn.naz-send-icon:hover:not(:disabled){background:#17142a!important}
+.group-composer .group-send-btn.naz-send-icon:hover:not(:disabled){background:#1D1924!important}
 .group-composer textarea.group-chat-input{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif!important;font-size:16px!important;line-height:1.4!important}
 .group-composer textarea.group-chat-input::placeholder{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif!important;font-size:16px!important;line-height:1.4!important}
 
 /* Filter TUGAS ringkas: tertutup secara bawaan, satu baris tombol Filter
    + ringkasan pilihan aktif agar kartu langsung terlihat dan lega */
-.naz-filter-toggle{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:11px 14px;margin-bottom:14px;border-radius:999px;border:1px solid rgba(201,162,39,.55);background:rgba(42,26,58,.55);color:#D4AF37;font-size:14px;font-weight:700;cursor:pointer;text-align:left}
+.naz-filter-toggle{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:11px 14px;margin-bottom:14px;border-radius:999px;border:1px solid rgba(201,162,39,.55);background:#18151C;color:#D4AF37;font-size:14px;font-weight:700;cursor:pointer;text-align:left}
 .naz-filter-summary{flex:1;min-width:0;color:var(--naz-ivory);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .naz-filter-panel{margin-bottom:16px}
 
@@ -11787,7 +11815,7 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-task-points{margin:10px 0 0;padding-left:18px;font-size:14px;line-height:1.5}
 .naz-task-points li{margin:3px 0;word-break:break-word}
 
-.naz-reply-banner{display:flex;align-items:center;gap:8px;margin:6px 10px 0;padding:7px 10px;border:1px solid rgba(201,162,39,.65);border-radius:10px;background:rgba(42,26,58,.85);color:#F5F1E6;font-size:12.5px}
+.naz-reply-banner{display:flex;align-items:center;gap:8px;margin:6px 10px 0;padding:7px 10px;border:1px solid rgba(201,162,39,.65);border-radius:10px;background:#18151C;color:#F5F1E6;font-size:12.5px}
 .naz-reply-banner span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .naz-reply-cancel{flex:none;width:26px;height:26px;border-radius:999px;border:1px solid rgba(201,162,39,.65);background:transparent;color:#F2D98C;font-size:16px;line-height:1;cursor:pointer}
 
@@ -11799,8 +11827,12 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .wx-rail-brand-img{object-fit:contain;padding:3px;box-sizing:border-box}
 
 /* Varian emas Pandora: header horizontal, splash besar, GREAT TOMB */
-.naz-header-emas{height:42px;width:auto;max-width:46vw;object-fit:contain;display:block;flex:none}
-.naz-header-emas-main{height:48px;max-width:62vw}
+/* Logo header emas — samakan v3 (SPEK §1.1, perintah 17:28 WIB butir 3):
+   SATU tinggi tampil 40px di kelima halaman (dulu main 48 / page 46 /
+   chat 38 / dasar 42 — tidak sama); kiri (FIT_START), lebar ikut aspek
+   gambar. Header: atas 12px + bawah 8px seperti v3 (total 60px). */
+.naz-header-emas{height:40px;width:auto;max-width:46vw;object-fit:contain;display:block;flex:none}
+.naz-header-emas-main{height:40px;max-width:62vw}
 .naz-head-sub-only{align-self:flex-end;padding-bottom:6px}
 .naz-page-header .naz-head-text{min-width:0}
 .naz-page-header .naz-page-title{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -11815,12 +11847,12 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 
 /* Header full gambar emas Pandora (PANDUAN-ASET.md): tanpa teks duplikat,
    object-fit contain + max-width agar tidak terpotong dan tetap terbaca */
-.naz-header-emas-main{height:48px;max-width:min(62vw,300px)}
-.naz-header-emas-page{height:46px;max-width:min(66vw,280px)}
+.naz-header-emas-main{height:40px;max-width:min(62vw,300px)}
+.naz-header-emas-page{height:40px;max-width:min(66vw,280px)}
 .naz-group-head-emas{min-width:0}
-.naz-header-emas-chat{height:38px;max-width:min(52vw,220px)}
+.naz-header-emas-chat{height:40px;max-width:min(52vw,220px)}
 
-.naz-board-refresh-btn{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 12px;border-radius:999px;border:1px solid rgba(201,162,39,.65);background:rgba(42,26,58,.75);color:#F2D98C;font-size:12.5px;font-weight:700;cursor:pointer}
+.naz-board-refresh-btn{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 12px;border-radius:999px;border:1px solid rgba(201,162,39,.65);background:#18151C;color:#F2D98C;font-size:12.5px;font-weight:700;cursor:pointer}
 .naz-board-refresh-btn svg{width:13px;height:13px;display:block}
 .naz-board-refresh-btn:disabled{opacity:.65;cursor:wait}
 .naz-board-refresh-btn.is-refreshing svg{animation:group-sync-spin .8s linear infinite}

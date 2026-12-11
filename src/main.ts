@@ -1503,6 +1503,7 @@ let nazArchiveQuery = "";
 let nazTaskMemberFilter = "semua";
 let nazTaskMaidFilter = "semua";
 let nazTaskFilterOpen = false;
+let nazBoardRefreshing = false;
 let mobileMessagesQuery = "";
 let mobileGroupToolsOpen = false;
 const MOBILE_COLLAPSED_GROUPS_KEY = "maam.mobile.collapsedGroups";
@@ -8268,6 +8269,50 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 }
 
 
+function renderNazAlbedoBoard(state: ManagerSnapshot): string {
+  const groupByName = (name: string) => state.groupChats.find((g) => g.name === name);
+  const memberStatus = (key: AccountKey): { label: string; cls: string; online: boolean } => {
+    const meta = resolveMemberMeta(state, key);
+    if (!meta.acc) return { label: "Akun tidak ditemukan", cls: "offline", online: false };
+    if (meta.pageError) return { label: "Perlu perhatian", cls: "offline", online: false };
+    if (meta.acc.authState === "authenticated") return { label: "Online", cls: "online", online: true };
+    if (meta.acc.authState === "logged_out") return { label: "Sesi berakhir", cls: "offline", online: false };
+    return { label: "Belum terdeteksi", cls: "unknown", online: false };
+  };
+  const quotaText = (key: AccountKey): string => {
+    const meta = resolveMemberMeta(state, key);
+    const acc = meta.acc;
+    if (!acc || acc.authState !== "authenticated") return "";
+    const summary = buildSidebarQuotaSummary(acc, resolveAccountPresence(state, acc), resolveQuotaState(acc));
+    if (summary?.wideText) return summary.wideText;
+    if (acc.quotaText?.trim()) return tBackend(acc.quotaText.trim());
+    if (typeof acc.quotaPercent === "number") return `Terpakai ${Math.round(acc.quotaPercent)}%`;
+    return "";
+  };
+  const groupSection = (title: string, name: string): string => {
+    const group = groupByName(name);
+    if (!group) return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">belum ada</span></div></div>`;
+    const rows = group.members.map((key) => {
+      const meta = resolveMemberMeta(state, key);
+      const st = memberStatus(key);
+      const quota = quotaText(key);
+      return `<div class="naz-board-row"><span class="naz-board-dot ${st.cls}"></span><span class="naz-board-name">${escapeHtml(localizeAccountAlias(meta.alias))}</span><span class="naz-board-status ${st.cls}">${escapeHtml(st.label)}</span>${quota ? `<span class="naz-board-quota">${escapeHtml(quota)}</span>` : ""}</div>`;
+    }).join("");
+    const onlineCount = group.members.filter((key) => memberStatus(key).online).length;
+    return `<div class="naz-board-group"><div class="naz-board-group-head"><span>${escapeHtml(title)}</span><span class="naz-board-count">${onlineCount}/${group.members.length} online</span></div>${rows}</div>`;
+  };
+  return `
+    <section class="naz-board" aria-label="Papan Status Albedo">
+      <div class="naz-board-head">
+        <div class="naz-seal naz-seal-sm" aria-hidden="true"><img class="naz-emblem-img" src="/logos/nazarick-emblem.png" alt="" /></div>
+        <div class="naz-head-text"><div class="naz-board-title">PAPAN STATUS ALBEDO</div><div class="naz-page-sub">Koordinator Dewan • status dari data app ini</div></div>
+        <button class="naz-board-refresh-btn${nazBoardRefreshing ? " is-refreshing" : ""}" id="naz-board-refresh-btn" type="button" ${nazBoardRefreshing ? "disabled" : ""} aria-label="Refresh status" title="Refresh status">${ICON_REFRESH}<span>${nazBoardRefreshing ? "Mengecek…" : "Refresh"}</span></button>
+      </div>
+      ${groupSection("Dewan Nazarick", "Dewan Nazarick")}
+      ${groupSection("Pleiades", "Pleiades")}
+    </section>`;
+}
+
 function renderMobileContactsTab(state: ManagerSnapshot): string {
   const conflictsHtml = renderConflictsHtml(state);
   const query = mobileContactQuery.trim().toLowerCase();
@@ -8449,6 +8494,7 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
       <div class="qq-group-list">
         <div class="naz-member-title">ANGGOTA DEWAN</div>
         <div class="naz-member-sub">${state.accounts.length} akun terikat · ${pleiadesSiaga} Pleiades siaga</div>
+        ${query ? "" : renderNazAlbedoBoard(state)}
         ${memberAccs.length ? memberCardsHtml : `<div class="naz-empty">Belum ada akun. Tambahkan anggota pertama di bawah.</div>`}
         ${groupsHtml}
         ${providerSectionsHtml}
@@ -9313,7 +9359,6 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
   nazMigrateLegacyProposalsToAutoTasks();
   const closedIds = nazProgressClosedIds();
   const projects = nazProgressProjects(nazTaskList(), closedIds);
-  const accountCount = state.accounts.length;
   // Kartu project ala v3 (tangkapan layar PROGRES Salim-sama + SPEK §6):
   // judul + persen emas di kanan; baris tonggak lingkaran per gerbang
   // (✓ emas = lolos bukti, cincin kosong = belum); baris hitungan;
@@ -9342,7 +9387,6 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
   return `
     <div class="mobile-im-header wx-mob-header naz-page-header">
       <img class="naz-header-emas naz-header-emas-page" src="/logos/header-progres-nazarick-emas.svg" alt="Progres Nazarick" />
-      <button class="naz-header-anggota-btn" data-mobile-tab="contacts" type="button" aria-label="Anggota Dewan">${ICON_CONTACTS}<span class="naz-header-anggota-count">${accountCount}</span></button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
       <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>Dihitung otomatis dari TUGAS · halaman baca</div>
@@ -11992,7 +12036,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <div class="naz-group-head-text"><h2 class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name.toUpperCase())}</h2>
           <div class="naz-group-sub">● Di bawah Sebas Tian • ${activeGroup.members.length} anggota</div></div>`
             : `<div class="naz-group-head-text naz-group-head-emas"><img class="naz-header-emas naz-header-emas-chat" src="/logos/header-app-dewan-nazarick-emas.svg" alt="Dewan Nazarick" />
-          <div class="naz-group-sub">● ${activeGroup.members.length} anggota</div></div>`}
+          </div>`}
         </div>
         <div class="wx-mob-group-right">
           ${isNazDewan ? `<button class="naz-header-anggota-btn" data-mobile-tab="contacts" type="button" aria-label="Anggota Dewan">${ICON_CONTACTS}<span class="naz-header-anggota-count">${activeGroup.members.length}</span></button>` : ""}
@@ -12577,6 +12621,39 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  document.querySelector<HTMLButtonElement>("#naz-board-refresh-btn")?.addEventListener("click", async () => {
+    if (nazBoardRefreshing || !snapshot) return;
+    nazBoardRefreshing = true;
+    rerenderPreservingScroll();
+    try {
+      const seen = new Set<string>();
+      const keys: AccountKey[] = [];
+      for (const group of snapshot.groupChats.filter((g) => g.name === "Dewan Nazarick" || g.name === "Pleiades")) {
+        for (const member of group.members) {
+          if (isExternalProviderId(member.providerId)) continue;
+          const key = baseMemberKey(member);
+          const id = `${key.providerId}:${key.uuid}`;
+          if (!seen.has(id)) { seen.add(id); keys.push(key); }
+        }
+      }
+      // Cek sesi satu per satu; refresh hanya mengecek status/kuota,
+      // tidak login ulang otomatis.
+      for (const key of keys) {
+        try {
+          snapshot = key.providerId === "cue"
+            ? await invoke<ManagerSnapshot>("refresh_cue_account_status", { uuid: key.uuid })
+            : await invoke<ManagerSnapshot>("reload_account", { providerId: key.providerId, uuid: key.uuid });
+        } catch {
+          // Satu akun gagal dicek tidak menghentikan akun berikutnya.
+        }
+        rerenderPreservingScroll();
+      }
+      showInlineNotice("Status anggota selesai dicek");
+    } finally {
+      nazBoardRefreshing = false;
+      rerenderPreservingScroll();
+    }
+  });
   document.querySelector("#naz-task-filter-toggle")?.addEventListener("click", () => {
     nazTaskFilterOpen = !nazTaskFilterOpen;
     rerenderPreservingScroll();
