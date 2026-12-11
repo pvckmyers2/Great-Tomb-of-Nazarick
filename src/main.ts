@@ -73,6 +73,7 @@ import type {
   UpdateCheckResult,
   UpdateProgressEvent,
 } from "./types";
+import { NAZ_KOORDINATOR_OLAHAN } from "./data/koordinator-olahan";
 
 type AccountDraft = {
   draft: string;
@@ -8929,6 +8930,39 @@ function nazOfficialTaskList(entries: NazTaskEntry[]): NazOfficialTaskCard[] {
 function nazIsRealTaskEntry(it: NazTaskEntry): boolean {
   return nazOfficialTaskCards(it).length > 0;
 }
+// Olahan koordinator (Albedo) — perintah Salim-sama 2026-12-11 23:03 WIB
+// (uji perangkat APK 80e61e9, relay Albedo 23:03 WIB): bila olahan berisi
+// entri, TUGAS/PROGRES hanya menampilkan entri itu; bila kosong, perilaku
+// lama berlaku sebagai cadangan. Tenggat kartu olahan yang belum Albedo
+// tetapkan tampil "Belum tercatat" (tidak dikarang).
+function nazKoordinatorTugasCards(): NazOfficialTaskCard[] {
+  const olahan = NAZ_KOORDINATOR_OLAHAN;
+  const updatedMs = Date.parse(olahan.updatedAt);
+  const atMs = Number.isFinite(updatedMs) ? updatedMs : 0;
+  return olahan.tugas.map((t, i) => {
+    const status = (NAZ_TASK_STATUSES as readonly string[]).includes(t.status)
+      ? (t.status as NazTaskStatus) : "belum-mulai";
+    return {
+      entry: { id: `koordinator-tugas-${i}`, text: t.content, createdAtMs: atMs,
+        source: t.decisionSource, createdBy: "Albedo", confirmedBy: "Albedo",
+        decisionSource: t.decisionSource, assignee: t.assignee, status },
+      assignee: t.assignee, content: t.content,
+      deadline: "Belum tercatat",
+      decisionSource: t.decisionSource, evidence: undefined, status,
+    };
+  });
+}
+function nazKoordinatorProgresProjects(): NazProgressProject[] {
+  const olahan = NAZ_KOORDINATOR_OLAHAN;
+  if (!olahan.progres.length) return [];
+  const updatedMs = Date.parse(olahan.updatedAt);
+  const atMs = Number.isFinite(updatedMs) ? updatedMs : 0;
+  return olahan.progres.map((p) => ({
+    id: p.id, name: p.name, coordinator: "Albedo", updatedAtMs: atMs,
+    subtasks: p.subtasks.map((s) => ({ member: s.member, task: s.task, status: s.status,
+      evidenceUrl: s.evidenceUrl, updatedAtMs: atMs })),
+  }));
+}
 // Model ARSIP Titus/Albedo (disetujui Salim-sama 2026-12-09 21:51 WIB):
 // ARSIP mencatat poin pentingnya saja, bukan tangkapan chat — keputusan apa,
 // siapa yang memutuskan, kapan, dan tindak lanjutnya apa. Bidang yang tidak
@@ -9358,7 +9392,8 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
   }
   nazMigrateLegacyProposalsToAutoTasks();
   const closedIds = nazProgressClosedIds();
-  const projects = nazProgressProjects(nazTaskList(), closedIds);
+  const curatedProjects = nazKoordinatorProgresProjects();
+  const projects = curatedProjects.length ? curatedProjects : nazProgressProjects(nazTaskList(), closedIds);
   // Kartu project ala v3 (tangkapan layar PROGRES Salim-sama + SPEK §6):
   // judul + persen emas di kanan; baris tonggak lingkaran per gerbang
   // (✓ emas = lolos bukti, cincin kosong = belum); baris hitungan;
@@ -9389,7 +9424,7 @@ function renderMobileNazProgressTab(state: ManagerSnapshot): string {
       <img class="naz-header-emas naz-header-emas-page" src="/logos/header-progres-seragam.png" alt="Progres Nazarick" />
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
-      <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>Dihitung otomatis dari TUGAS · halaman baca</div>
+      <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>${curatedProjects.length ? "Diolah Albedo (koordinator) · halaman baca" : "Dihitung otomatis dari TUGAS · halaman baca"}</div>
       ${projects.length ? projects.map(renderProjectCard).join("") : `<div class="naz-empty">Belum ada project. Kartu project muncul otomatis begitu penugasan membuat kartu TUGAS.</div>`}
       <div class="naz-progress-foot">Persen = jumlah gerbang yang lolos bukti.</div>
     </div></div>`;
@@ -9454,7 +9489,8 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
     </div></div>`;
   }
   const entries = nazTaskList();
-  const all = nazOfficialTaskList(entries);
+  const curatedCards = nazKoordinatorTugasCards();
+  const all = curatedCards.length ? curatedCards : nazOfficialTaskList(entries);
   const hiddenOld = entries.filter((it) => !nazIsRealTaskEntry(it)).length;
   // Filter anggota/maid saja (read-only); tingkat menggantikan filter status.
   const items = all.filter((card) =>
@@ -9514,7 +9550,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
-      <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>Otomatis dari mesin · halaman baca</div>
+      <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>${curatedCards.length ? "Diolah Albedo (koordinator) · halaman baca" : "Otomatis dari mesin · halaman baca"}</div>
       <button class="naz-filter-toggle" id="naz-task-filter-toggle" type="button" aria-expanded="${nazTaskFilterOpen}"><span>Filter</span><span class="naz-filter-summary">${escapeHtml([nazTaskMemberFilter !== "semua" ? nazTaskMemberFilter : "", nazTaskMaidFilter !== "semua" ? nazTaskMaidFilter : ""].filter(Boolean).join(" • ") || "Semua tugas")}</span><span aria-hidden="true">${nazTaskFilterOpen ? "▴" : "▾"}</span></button>
       ${nazTaskFilterOpen ? `<div class="naz-filter-panel">
       <div class="naz-filter-label">Anggota</div>
@@ -9523,7 +9559,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       <div class="naz-filter-row">${chip("maid", "semua", "Semua maid", nazTaskMaidFilter === "semua")}${NAZ_TASK_MAIDS.map((name) => chip("maid", name, name, nazTaskMaidFilter === name)).join("")}</div>
       <div class="naz-filter-note">TUGAS hanya menampilkan catatan resmi Albedo. Salim-sama cukup mengecek.</div>
       </div>` : ""}
-      <div class="naz-filter-note">Hanya catatan tugas resmi Albedo yang tampil.${hiddenOld ? ` ${hiddenOld} kartu otomatis lama disembunyikan dari daftar aktif (data tetap tersimpan).` : ""}</div>
+      <div class="naz-filter-note">${curatedCards.length ? "Isi dari olahan Albedo (koordinator)." : "Hanya catatan tugas resmi Albedo yang tampil."}${hiddenOld ? ` ${hiddenOld} kartu otomatis lama disembunyikan dari daftar aktif (data tetap tersimpan).` : ""}</div>
       ${all.length ? `
       ${tier("MENUNGGU KEPUTUSAN SALIM-SAMA", "naz-tier-title-waiting", tierWaiting, "Tidak ada tugas yang menunggu keputusan Salim-sama.", renderCardTier1)}
       ${tier("SEDANG BERJALAN", "naz-tier-title-running", tierRunning, "Tidak ada tugas yang sedang berjalan.", renderCardTier2)}
@@ -19591,8 +19627,14 @@ async function nazBiometricAuthenticate(): Promise<boolean> {
  * layar PIN. Dulu splash hanya mengandalkan animasi CSS 1,8 detik dan
  * langsung tertutup layar PIN (z-index sama, #app sesudahnya di DOM),
  * sehingga di HP tidak pernah terlihat. Sekarang splash bertahan sampai
- * main.ts siap (layar PIN ter-render / tampilan utama ter-render),
- * minimal 900 ms agar benar-benar terlihat, lalu memudar. */
+ * main.ts siap (layar PIN ter-render / tampilan utama ter-render).
+ * Uji perangkat Salim-sama 2026-12-11 23:00–23:02 WIB (relay Albedo
+ * 23:03 WIB): splash masih hanya muncul sebentar dan belum sama dengan
+ * v3. Minimal tampil dinaikkan 900 ms -> 2.500 ms agar lambang besar +
+ * DEWAN NAZARICK + GREAT TOMB OF NAZARICK + bilah muat benar-benar
+ * terbaca seperti v3 sebelum layar PIN. Kunci tidak berubah: splash
+ * hanya memudar sesudah layar PIN ter-render, PIN tetap wajib — tidak
+ * ada jalan pintas melewati kunci (batas Shalltear tetap). */
 const nazSplashShownAtMs = Date.now();
 let nazSplashHidden = false;
 function nazHideSplash(): void {
@@ -19600,7 +19642,7 @@ function nazHideSplash(): void {
   nazSplashHidden = true;
   const el = document.querySelector<HTMLElement>("#naz-splash");
   if (!el) return;
-  const waitMs = Math.max(0, 900 - (Date.now() - nazSplashShownAtMs));
+  const waitMs = Math.max(0, 2500 - (Date.now() - nazSplashShownAtMs));
   window.setTimeout(() => {
     el.classList.add("naz-splash-hide");
     window.setTimeout(() => el.remove(), 450);

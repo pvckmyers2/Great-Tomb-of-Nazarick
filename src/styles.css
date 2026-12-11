@@ -11885,11 +11885,17 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .naz-progress-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .naz-progress-card-name{font-size:17px;font-weight:700;color:var(--naz-ivory);line-height:1.3;word-break:break-word;flex:1;min-width:0}
 .naz-progress-pct{font-size:17px;color:#D4AF37;white-space:nowrap;flex:none}
+/* Bola tonggak PROGRES menyesuaikan lebar kartu (temuan uji perangkat
+ * Salim-sama 2026-12-11 23:00–23:02 WIB, relay Albedo 23:03 WIB): kartu
+ * PR Paket Bug Titus 6 bola, bola ke-6 + label "Demiurge" keluar kartu /
+ * terpotong di kanan karena tiap tonggak kaku 56px. Sekarang tiap tonggak
+ * berbagi lebar kartu secara merata (dot 26px tetap) dan label mengikuti
+ * lebar tonggak, jadi tidak ada yang keluar atau terpotong. */
 .naz-progress-milestones{display:flex;align-items:flex-start;padding-top:14px}
-.naz-progress-milestone{flex:none;width:56px;display:flex;flex-direction:column;align-items:center}
+.naz-progress-milestone{flex:1 1 0;min-width:26px;display:flex;flex-direction:column;align-items:center}
 .naz-progress-dot{width:26px;height:26px;border-radius:50%;background:#1D1924;border:2px solid #D4AF37;color:#D4AF37;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;box-sizing:border-box}
 .naz-progress-dot.done{background:#D4AF37;border-color:#D4AF37;color:#0B0B0E}
-.naz-progress-milestone-label{font-size:10px;color:#A0988A;text-align:center;width:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-top:3px}
+.naz-progress-milestone-label{font-size:10px;color:#A0988A;text-align:center;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-top:3px}
 .naz-progress-connector{flex:1;min-width:6px;height:3px;background:#3C3428;margin-top:11px}
 .naz-progress-connector.done{background:#D4AF37}
 .naz-progress-counts{font-size:12px;color:#A0988A;margin-top:10px}
