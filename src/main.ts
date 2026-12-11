@@ -9431,6 +9431,7 @@ function renderMobileNazListTab(kind: "tasks" | "archive"): string {
       <button class="naz-settings-btn" data-mobile-tab="me" type="button" aria-label="Pengaturan">⋮</button>
     </div>
     <div class="mobile-im-scroll"><div class="naz-list-wrap">
+      <div class="naz-auto-badge"><span class="naz-auto-badge-dot"></span>Otomatis dari mesin · halaman baca</div>
       <button class="naz-filter-toggle" id="naz-task-filter-toggle" type="button" aria-expanded="${nazTaskFilterOpen}"><span>Filter</span><span class="naz-filter-summary">${escapeHtml([nazTaskMemberFilter !== "semua" ? nazTaskMemberFilter : "", nazTaskMaidFilter !== "semua" ? nazTaskMaidFilter : ""].filter(Boolean).join(" • ") || "Semua tugas")}</span><span aria-hidden="true">${nazTaskFilterOpen ? "▴" : "▾"}</span></button>
       ${nazTaskFilterOpen ? `<div class="naz-filter-panel">
       <div class="naz-filter-label">Anggota</div>
