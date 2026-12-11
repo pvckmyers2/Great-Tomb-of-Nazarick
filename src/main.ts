@@ -95,13 +95,13 @@ type AccountDraft = {
 declare const __NAZARICK_WEB__: boolean;
 
 const TIMEZONE_PRESETS: Array<{ label: string; value: string }> = [
-  { label: "跟随系统", value: "" },
-  { label: "纽约", value: "America/New_York" },
-  { label: "洛杉矶", value: "America/Los_Angeles" },
-  { label: "伦敦", value: "Europe/London" },
-  { label: "东京", value: "Asia/Tokyo" },
-  { label: "新加坡", value: "Asia/Singapore" },
-  { label: "上海", value: "Asia/Shanghai" },
+  { label: "Ikuti sistem", value: "" },
+  { label: "New York", value: "America/New_York" },
+  { label: "Los Angeles", value: "America/Los_Angeles" },
+  { label: "London", value: "Europe/London" },
+  { label: "Tokyo", value: "Asia/Tokyo" },
+  { label: "Singapura", value: "Asia/Singapore" },
+  { label: "Shanghai", value: "Asia/Shanghai" },
   { label: "UTC", value: "UTC" },
 ];
 
@@ -1133,18 +1133,18 @@ const PROVIDER_LOGOS: Record<string, ProviderLogoSpec> = {
 
 const GROUP_SKILL_PRESETS: Array<Omit<GroupSharedSkill, "id" | "enabled">> = [
   {
-    name: "极致简洁中文",
-    description: "约束各成员直接给结论和关键点，禁止寒暄和铺垫。",
+    name: "Sangat ringkas",
+    description: "Minta tiap anggota langsung memberi kesimpulan dan poin kunci, tanpa basa-basi dan pengantar.",
     content: "Gunakan Bahasa Indonesia. Langsung beri kesimpulan, dasar penting, dan langkah yang bisa dijalankan; hindari basa-basi.",
   },
   {
-    name: "架构与风险评审",
-    description: "从稳定性、边界情况、安全性和性能四个维度输出意见。",
+    name: "Tinjauan arsitektur dan risiko",
+    description: "Minta pendapat dari empat sisi: stabilitas, kasus tepi, keamanan, dan kinerja.",
     content: "Saat menilai solusi teknis, periksa kasus tepi, konkurensi, keamanan izin, dan pemakaian sumber daya; sebutkan trade-off dan risikonya.",
   },
   {
-    name: "交叉事实核查",
-    description: "要求先指出前序发言或前提中的漏洞，再补充新结论。",
+    name: "Periksa silang fakta",
+    description: "Minta agar celah pada ucapan sebelumnya atau premis ditunjukkan dulu, baru tambah kesimpulan baru.",
     content: "Jika konteks bersama atau jawaban anggota sebelumnya bertentangan atau berlubang, tunjuk dan betulkan dulu, baru beri penilaian tambahan.",
   },
 ];
