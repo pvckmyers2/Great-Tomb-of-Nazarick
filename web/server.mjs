@@ -186,13 +186,21 @@ function directChatsSnapshot() {
   }));
 }
 
-// Target implisit sama seperti app: @nama hanya yang disebut, tanpa mention semua.
-function targetsFor(content) {
+// Target implisit sama seperti app (penegakan Commander + aturan tujuan
+// pesan 2026-12-11): @nama hanya yang disebut; tanpa @, mode Commander ->
+// Albedo sebagai koordinator, mode lain -> lawan bicara terakhir, bila
+// tidak ada -> Albedo. Bukan siaran ke semua anggota.
+function targetsFor(content, mode) {
   const mentioned = MEMBERS.filter((m) => {
     const names = [m, m.split(" ")[0]];
     return names.some((n) => new RegExp("@" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(content));
   });
-  return (mentioned.length ? mentioned : MEMBERS).map(keyOf);
+  if (mentioned.length) return mentioned.map(keyOf);
+  if (mode === "commander") return [keyOf("Albedo")];
+  const last = [...state.messages].reverse().find((m) => m.role === "assistant" && m.sender?.uuid);
+  const lastAlias = last && aliasOf(last.sender.uuid);
+  if (lastAlias) return [keyOf(lastAlias)];
+  return [keyOf("Albedo")];
 }
 
 // --- Jembatan protocol (sidecar Rust) ---
@@ -581,7 +589,7 @@ async function handleInvoke(cmd, args = {}) {
     case "send_group_message": {
       const content = String(args.content || "").trim();
       if (!content) throw new Error("Pesan kosong.");
-      const targets = targetsFor(content);
+      const targets = targetsFor(content, state.workflowMode);
       state.messages.push({
         id: randomUUID(), role: "user", sender: null, senderName: "Salim-sama",
         content, createdAtMs: Date.now(), status: "done", targets, error: null,

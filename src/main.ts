@@ -1972,8 +1972,10 @@ const groupDrafts: Record<string, string> = {};
 const groupAttachedFiles: Record<string, DirectDraftAttachment[]> = {};
 const groupTargets: Record<string, AccountKey[]> = {};
 const groupAutoChannels: Record<string, string[]> = {};
-// Target implisit dari mention: tanpa mention semua anggota, dengan
-// mention hanya yang disebut. Tidak ada tombol target Semua anggota.
+// Target implisit dari mention: dengan mention hanya yang disebut.
+// Tanpa mention: mode Commander -> koordinator (Albedo/komandan grup),
+// mode lain -> lawan bicara terakhir, bila tidak ada -> Albedo.
+// Tidak ada tombol target Semua anggota dan tidak ada siaran tanpa @.
 // Balasan bubble tertentu per ruang: prioritas penargetan 1 (22:11 WIB).
 type NazBubbleReply = { msgId: string; senderName: string; preview: string };
 const groupBubbleReply: Record<string, NazBubbleReply | null> = {};
@@ -11128,8 +11130,21 @@ function renderMessageTextWithMentions(content: string, memberAliases: string[])
   return out || renderPlainTextWithMentions(content, memberAliases);
 }
 
+// Lawan bicara terakhir di grup: alias pengirim balasan asisten terakhir.
+// Dipakai petunjuk tujuan pesan tanpa @ (aturan tujuan lolos review 10 Des).
+function nazLastInterlocutorAlias(state: ManagerSnapshot, group: GroupChatRecord): string | null {
+  for (let i = group.messages.length - 1; i >= 0; i -= 1) {
+    const m = group.messages[i];
+    if (m.role === "assistant" && m.sender) {
+      return resolveMemberMeta(state, m.sender).alias || null;
+    }
+  }
+  return null;
+}
+
 // Prioritas penargetan: 1 balasan bubble, 2 @nama tegas,
-// 3 Semua anggota hanya bila tidak ada nama.
+// 3 Commander tanpa @ -> koordinator, 4 tanpa @ -> lawan bicara terakhir,
+// 5 tidak ada lawan bicara -> Albedo. Bukan siaran ke semua anggota.
 function nazTargetPriority(
   replyMsgId: string | null,
   hasMention: boolean,
@@ -11152,10 +11167,14 @@ function formatComposerHintText(
   workflowMode: GroupWorkflowMode = "parallel",
   maxRelayHops = 2,
   selectedAutoChannels: Array<{ id: string; label: string }> = [],
-  replyName: string | null = null
+  replyName: string | null = null,
+  coordinatorName: string | null = null,
+  lastInterlocutorName: string | null = null
 ): string {
   // Tujuan selalu ditampilkan sebelum kirim. @nama menang atas
-  // "Semua anggota"; multi-mention antre berurutan.
+  // "Semua anggota"; multi-mention antre berurutan. Tanpa @, pesan masuk
+  // ke koordinator (mode Commander) atau lawan bicara terakhir, dan bila
+  // tidak ada lawan bicara, ke Albedo — bukan siaran ke semua anggota.
   const inline = extractComposerAtMentions(draft, members);
   const modeLabel =
     workflowMode === "commander"
@@ -11193,9 +11212,13 @@ function formatComposerHintText(
     return `Tujuan: ${parts.join(", ")} · Mode: ${modeLabel}`;
   }
   if (workflowMode === "commander") {
-    return `Tujuan: Commander membagi tugas · Mode: ${modeLabel}`;
+    const coord = coordinatorName ?? "Albedo";
+    return `Tujuan: @${coord} (koordinator Commander) · Mode: ${modeLabel}`;
   }
-  return `Tujuan: Semua anggota · Mode: ${modeLabel} · @nama untuk memanggil anggota tertentu`;
+  if (lastInterlocutorName) {
+    return `Tujuan: @${lastInterlocutorName} (lawan bicara terakhir) · Mode: ${modeLabel} · @nama untuk memanggil anggota tertentu`;
+  }
+  return `Tujuan: @Albedo (koordinator) · Mode: ${modeLabel} · @nama untuk memanggil anggota tertentu`;
 }
 
 function getLatestRoundCompletedReplies(
@@ -11319,7 +11342,11 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     workflowMode,
     maxRelayHops,
     selectedAutoChannels,
-    groupBubbleReply[activeGroup.id]?.senderName ?? null
+    groupBubbleReply[activeGroup.id]?.senderName ?? null,
+    activeGroup.commander
+      ? resolveMemberMeta(state, activeGroup.commander).alias
+      : "Albedo",
+    nazLastInterlocutorAlias(state, activeGroup)
   );
   const knowledgeCount =
     (activeGroup.sharedContext?.trim() ? 1 : 0) +
@@ -13515,8 +13542,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const inline = extractComposerAtMentions(combinedContent, membersForMention);
     const bubbleReply = groupBubbleReply[gid] ?? null;
     const priority = nazTargetPriority(bubbleReply?.msgId ?? null, inline.hasMention, inline.isAll);
-    // Target implisit: tanpa mention semua anggota; dengan mention
-    // hanya yang disebut (backend membaca @nama dari isi pesan).
+    // Target implisit: dengan mention hanya yang disebut; tanpa mention
+    // backend mengarah ke koordinator (Commander) atau lawan bicara
+    // terakhir / Albedo — bukan siaran ke semua anggota.
     groupSending = true;
     forceChatScrollBottomKeys.add(`group:${gid}`);
     groupDrafts[gid] = "";
@@ -13782,7 +13810,11 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         activeWorkflowMode,
         activeRelayHops,
         [],
-        groupBubbleReply[activeGid]?.senderName ?? null
+        groupBubbleReply[activeGid]?.senderName ?? null,
+        activeGroup.commander
+          ? resolveMemberMeta(state, activeGroup.commander).alias
+          : "Albedo",
+        nazLastInterlocutorAlias(state, activeGroup)
       );
     };
 

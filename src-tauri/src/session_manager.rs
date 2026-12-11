@@ -26423,8 +26423,13 @@ impl SessionManager {
     Ok((best.key.clone(), best.alias.clone()))
   }
 
-  // Prioritas penargetan Dewan (disetujui 22:11 WIB):
-  // 1 balasan bubble tertentu, 2 @nama tegas, 3 Semua anggota.
+  // Prioritas penargetan Dewan — penegakan Commander + aturan tujuan pesan
+  // (perintah Salim-sama 2026-12-11 12:12 WIB; aturan tujuan lolos review
+  // 10 Des, LOLOS DENGAN REVISI):
+  // 1 balasan bubble tertentu, 2 @nama tegas, 3 mode Commander tanpa @ ->
+  // koordinator (komandan grup, bila tidak ada: Albedo), 4 tanpa @ ->
+  // lawan bicara terakhir, 5 tidak ada lawan bicara -> Albedo.
+  // Tidak ada lagi siaran ke semua anggota untuk pesan tanpa @.
   fn bubble_reply_dispatch_target(
     reply_sender: Option<&AccountKey>,
     eligible_members: &[(AccountKey, String)],
@@ -26432,6 +26437,44 @@ impl SessionManager {
     let raw = reply_sender?;
     let key = Self::normalize_group_member_key(raw)?;
     eligible_members.iter().find(|(ek, _)| ek == &key).cloned()
+  }
+
+  // Lawan bicara terakhir di grup ini: pengirim balasan asisten terakhir
+  // yang masih menjadi anggota eligible. Dipakai aturan tujuan pesan
+  // untuk pesan tanpa @ di luar mode Commander.
+  fn last_group_interlocutor_locked(
+    locked: &InnerState,
+    group_id: &str,
+    eligible_members: &[(AccountKey, String)],
+  ) -> Option<(AccountKey, String)> {
+    let group = locked
+      .store
+      .group_chats
+      .iter()
+      .find(|g| g.id == group_id)?;
+    group
+      .messages
+      .iter()
+      .rev()
+      .filter(|m| m.role == "assistant")
+      .filter_map(|m| m.sender.clone())
+      .find(|k| eligible_members.iter().any(|(ek, _)| ek == k))
+      .and_then(|k| {
+        eligible_members
+          .iter()
+          .find(|(ek, _)| ek == &k)
+          .cloned()
+      })
+  }
+
+  // Koordinator Dewan: Albedo bila ia anggota grup ini.
+  fn albedo_member_locked(
+    eligible_members: &[(AccountKey, String)],
+  ) -> Option<(AccountKey, String)> {
+    eligible_members
+      .iter()
+      .find(|(_, alias)| alias.trim().eq_ignore_ascii_case("Albedo"))
+      .cloned()
   }
 
   #[cfg_attr(not(desktop), allow(dead_code))]
@@ -26570,26 +26613,37 @@ impl SessionManager {
       if !requested_keys.is_empty() {
         return Err("指定的 @成员当前未登录或不可用，请重新选择".to_string());
       }
-      let is_commander_mode = locked
+      let group = locked
         .store
         .group_chats
         .iter()
-        .find(|g| g.id == group_id)
-        .is_some_and(|g| g.workflow_mode == GroupWorkflowMode::Commander);
+        .find(|g| g.id == group_id);
+      let is_commander_mode = group.is_some_and(|g| g.workflow_mode == GroupWorkflowMode::Commander);
       if is_commander_mode {
-        let preferred_cmd = locked
-          .store
-          .group_chats
-          .iter()
-          .find(|g| g.id == group_id)
-          .and_then(|g| g.commander.clone());
+        // Penegakan Commander: pesan tanpa @ masuk ke koordinator dulu
+        // (komandan grup; bila tidak ada, Albedo). Anggota lain hanya
+        // bicara bila masuk rencana pembagian komandannya — itu urusan
+        // run_group_commander_pipeline, bukan siaran di sini. Tanpa blok
+        // pembagian, komandan menjawab sendiri.
+        let preferred_cmd = group.and_then(|g| g.commander.clone());
+        let albedo = Self::albedo_member_locked(eligible_members);
         if let Some(found) = preferred_cmd
           .as_ref()
           .and_then(|ck| eligible_members.iter().find(|(ek, _)| ek == ck))
+          .or_else(|| albedo.as_ref())
           .or_else(|| eligible_members.first())
         {
           return Ok(vec![(found.0.clone(), found.1.clone(), None)]);
         }
+      }
+      // Aturan tujuan pesan (lolos review 10 Des): tanpa @ -> lawan
+      // bicara terakhir; tidak ada lawan bicara -> Albedo. Bukan siaran
+      // ke semua anggota.
+      if let Some(found) = Self::last_group_interlocutor_locked(locked, group_id, eligible_members)
+        .or_else(|| Self::albedo_member_locked(eligible_members))
+        .or_else(|| eligible_members.first().cloned())
+      {
+        return Ok(vec![(found.0, found.1, None)]);
       }
       return Ok(
         eligible_members
