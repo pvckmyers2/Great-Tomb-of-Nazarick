@@ -11858,3 +11858,19 @@ body { font-family: Spectral, Georgia, "Times New Roman", serif; color: var(--na
 .group-auth-card>span{color:#fef3c7!important}
 .wx-desktop>.wx-top-toast,.wx-mobile>.wx-top-toast{height:auto!important;min-height:32px;max-width:min(92vw,560px)!important;padding-top:8px;padding-bottom:8px;border-radius:14px!important;align-items:flex-start}
 .wx-top-toast-text{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;line-height:1.45}
+
+/* Kunci PIN/biometrik (panen v3 butir 4): hitam-emas seperti v3, di luar tema app. */
+.naz-pin-lock{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px 28px 48px;background:#0b0b0e;color:#f5f1e6;text-align:center;overflow-y:auto}
+.naz-pin-lock-logo{width:96px;height:auto}
+.naz-pin-lock-title{font-size:22px;font-weight:700;letter-spacing:.12em;color:#f5f1e6}
+.naz-pin-lock-sub{font-size:14px;line-height:1.5;color:#b8b2a3;max-width:320px}
+.naz-pin-lock-input{width:min(280px,80vw);padding:12px 14px;font-size:20px;text-align:center;letter-spacing:.35em;color:#f5f1e6;background:#17141f;border:1px solid #3a3348;border-radius:10px;outline:none}
+.naz-pin-lock-input:focus{border-color:#d4af37}
+.naz-pin-lock-input:disabled{opacity:.45}
+.naz-pin-lock-btn{width:min(280px,80vw);padding:12px 14px;font-size:16px;font-weight:700;color:#0b0b0e;background:#d4af37;border:none;border-radius:10px;cursor:pointer}
+.naz-pin-lock-btn:disabled{opacity:.45;cursor:default}
+.naz-pin-lock-bio{width:min(280px,80vw);padding:12px 14px;font-size:15px;color:#d4af37;background:#17141f;border:1px solid #3a3348;border-radius:10px;cursor:pointer}
+.naz-pin-lock-bio:disabled{opacity:.45;cursor:default}
+.naz-pin-lock-msg{min-height:20px;font-size:14px;line-height:1.5;color:#f0b429;max-width:320px}
+.naz-pin-lock-msg.err{color:#f26d6d}
+.naz-pin-lock-back{align-self:flex-start;margin:-8px 0 4px;padding:8px 12px;font-size:14px;color:#d4af37;background:transparent;border:1px solid #3a3348;border-radius:999px;cursor:pointer}

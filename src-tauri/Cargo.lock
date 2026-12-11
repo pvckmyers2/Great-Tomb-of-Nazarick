@@ -2711,6 +2711,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-account-session",
  "tauri-plugin-global-shortcut",
+ "tauri-plugin-nazarick-biometric",
  "tauri-plugin-notification",
  "tauri-runtime",
  "tokio",
@@ -4771,6 +4772,16 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "tauri-plugin-nazarick-biometric"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

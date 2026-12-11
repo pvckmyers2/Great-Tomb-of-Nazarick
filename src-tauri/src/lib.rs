@@ -57,6 +57,30 @@ async fn get_manager_state(mgr: State<'_, Arc<SessionManager>>) -> Result<Manage
   Ok(mgr.get_snapshot().await)
 }
 
+// Kunci PIN/biometrik — panen v3 butir 4. Di luar mobile (desktop) plugin tidak
+// terdaftar sehingga biometrik selalu tidak tersedia dan app memakai PIN saja.
+#[tauri::command]
+async fn biometric_is_available(app: AppHandle) -> Result<bool, String> {
+  #[cfg(mobile)]
+  return crate::platform::biometric::is_available(&app).await;
+  #[cfg(not(mobile))]
+  {
+    let _ = app;
+    Ok(false)
+  }
+}
+
+#[tauri::command]
+async fn biometric_authenticate(app: AppHandle) -> Result<bool, String> {
+  #[cfg(mobile)]
+  return crate::platform::biometric::authenticate(&app).await;
+  #[cfg(not(mobile))]
+  {
+    let _ = app;
+    Ok(false)
+  }
+}
+
 #[tauri::command]
 async fn select_provider(
   app: AppHandle,
@@ -2414,6 +2438,9 @@ pub fn run() {
   #[cfg(mobile)]
   let builder = builder.plugin(platform::mobile::init());
 
+  #[cfg(mobile)]
+  let builder = builder.plugin(platform::biometric::init());
+
   builder
     .setup(|app| {
       let app_data_dir = app.path().app_data_dir()?;
@@ -2594,6 +2621,8 @@ pub fn run() {
     })
     .invoke_handler(tauri::generate_handler![
       get_manager_state,
+      biometric_is_available,
+      biometric_authenticate,
       select_provider,
       add_account,
       rename_account,

@@ -1175,6 +1175,7 @@ const ICON_EDIT = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" s
 const ICON_TRASH = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
 const ICON_UPDATE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
 const ICON_SETTINGS = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
+const ICON_LOCK = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
 const ICON_THEME_DARK = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
 const ICON_THEME_LIGHT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="6.34" y1="17.66" x2="4.93" y2="19.07"/><line x1="19.07" y1="4.93" x2="17.66" y2="6.34"/></svg>`;
 const ICON_THEME_SYSTEM = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`;
@@ -9560,6 +9561,19 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
           }
         </div>
 
+        <div class="me-section-title">Keamanan</div>
+        <div class="me-section">
+          <button id="nazarick-pin-btn" class="me-cell" type="button" ${__NAZARICK_WEB__ ? 'style="display:none"' : ""}>
+            <span class="me-cell-icon">${ICON_LOCK}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">Kunci PIN</span>
+              <span class="me-cell-sub">${nazPinIsSet() ? "Aktif · 5x salah terkunci 60 detik" : "Belum diatur · amankan app dengan PIN"}</span>
+            </span>
+            <span class="me-cell-val">${nazPinIsSet() ? "Aktif" : "Mati"}</span>
+            <span class="me-cell-arrow">›</span>
+          </button>
+        </div>
+
         <div class="me-section-title">${tHtml("偏好与系统")}</div>
         <div class="me-section">
           <button id="settings-btn" class="me-cell" type="button">
@@ -14317,6 +14331,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
   document.querySelector("#nazarick-backup-open-btn")?.addEventListener("click", () => {
     void openSyncModal("file");
+  });
+  document.querySelector("#nazarick-pin-btn")?.addEventListener("click", () => {
+    openPinSettings();
   });
 
   document.querySelector("#sync-account-picker-toggle")?.addEventListener("click", () => {
@@ -19311,7 +19328,392 @@ function groupModalVisualSignature(s: ManagerSnapshot): string {
   });
 }
 
+// ===== Kunci PIN/biometrik — panen v3 butir 4 =====
+// Perilaku dipanen dari v3 (MainActivity Tahap 0 + batas percobaan Tahap 1):
+// layar kunci hitam-emas saat app dibuka; PIN 4–6 angka disimpan sebagai
+// SHA-256(salt + ":" + PIN) + salt acak 16 byte (Base64), sama seperti v3;
+// 5x salah -> kunci 60 detik (penghitung + batas kunci tersimpan di
+// localStorage agar tidak bisa direset dengan menutup app); biometrik
+// (BiometricPrompt Android, plugin Tauri Nazarick) ditawarkan bila tersedia,
+// bila tidak hanya PIN. Hanya berlaku di app Tauri (Android/desktop); web
+// tetap memakai gerbang kata sandi server (__NAZARICK_WEB__ true -> dilewati).
+const NAZ_PIN_HASH_KEY = "nazarick_pin_hash";
+const NAZ_PIN_SALT_KEY = "nazarick_pin_salt";
+const NAZ_PIN_FAIL_KEY = "nazarick_pin_fail_count";
+const NAZ_PIN_LOCK_UNTIL_KEY = "nazarick_pin_lock_until";
+const NAZ_PIN_MAX_FAIL = 5;
+const NAZ_PIN_LOCK_MS = 60_000;
+
+function nazPinIsSet(): boolean {
+  try {
+    return localStorage.getItem(NAZ_PIN_HASH_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function nazBytesToBase64(bytes: Uint8Array): string {
+  let out = "";
+  bytes.forEach((b) => {
+    out += String.fromCharCode(b);
+  });
+  return btoa(out);
+}
+
+async function nazSha256Base64(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return nazBytesToBase64(new Uint8Array(digest));
+}
+
+async function nazPinHash(pin: string, salt: string): Promise<string> {
+  return nazSha256Base64(`${salt}:${pin}`);
+}
+
+async function nazPinVerify(pin: string): Promise<boolean> {
+  const salt = localStorage.getItem(NAZ_PIN_SALT_KEY) ?? "";
+  const want = localStorage.getItem(NAZ_PIN_HASH_KEY) ?? "";
+  if (!salt || !want) return false;
+  return (await nazPinHash(pin, salt)) === want;
+}
+
+async function nazPinSave(pin: string): Promise<void> {
+  const saltBytes = new Uint8Array(16);
+  crypto.getRandomValues(saltBytes);
+  const salt = nazBytesToBase64(saltBytes);
+  const hash = await nazPinHash(pin, salt);
+  localStorage.setItem(NAZ_PIN_SALT_KEY, salt);
+  localStorage.setItem(NAZ_PIN_HASH_KEY, hash);
+  localStorage.removeItem(NAZ_PIN_FAIL_KEY);
+  localStorage.removeItem(NAZ_PIN_LOCK_UNTIL_KEY);
+}
+
+function nazPinClear(): void {
+  localStorage.removeItem(NAZ_PIN_HASH_KEY);
+  localStorage.removeItem(NAZ_PIN_SALT_KEY);
+  localStorage.removeItem(NAZ_PIN_FAIL_KEY);
+  localStorage.removeItem(NAZ_PIN_LOCK_UNTIL_KEY);
+}
+
+function nazPinFailCount(): number {
+  return Number(localStorage.getItem(NAZ_PIN_FAIL_KEY) ?? "0") || 0;
+}
+
+function nazPinLockRemainingMs(): number {
+  const until = Number(localStorage.getItem(NAZ_PIN_LOCK_UNTIL_KEY) ?? "0") || 0;
+  return Math.max(0, until - Date.now());
+}
+
+/** Catat satu percobaan salah; true bila percobaan ini memicu penguncian 60 detik. */
+function nazPinRecordFailure(): boolean {
+  const next = nazPinFailCount() + 1;
+  if (next >= NAZ_PIN_MAX_FAIL) {
+    localStorage.setItem(NAZ_PIN_FAIL_KEY, "0");
+    localStorage.setItem(NAZ_PIN_LOCK_UNTIL_KEY, String(Date.now() + NAZ_PIN_LOCK_MS));
+    return true;
+  }
+  localStorage.setItem(NAZ_PIN_FAIL_KEY, String(next));
+  return false;
+}
+
+function nazPinValidFormat(pin: string): boolean {
+  return /^[0-9]{4,6}$/.test(pin);
+}
+
+async function nazBiometricAvailable(): Promise<boolean> {
+  if (__NAZARICK_WEB__) return false;
+  try {
+    return await invoke<boolean>("biometric_is_available");
+  } catch {
+    return false;
+  }
+}
+
+async function nazBiometricAuthenticate(): Promise<boolean> {
+  if (__NAZARICK_WEB__) return false;
+  try {
+    return await invoke<boolean>("biometric_authenticate");
+  } catch {
+    return false;
+  }
+}
+
+async function nazShowPinSetup(root: HTMLElement): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let finished = false;
+    root.innerHTML = `
+      <div class="naz-pin-lock">
+        <img class="naz-pin-lock-logo" src="/logos/nazarick-great-tomb-emas.svg" alt="Nazarick" />
+        <div class="naz-pin-lock-title">Buat PIN baru</div>
+        <div class="naz-pin-lock-sub">PIN 4–6 angka untuk membuka Nazarick.</div>
+        <input id="naz-pin-input" class="naz-pin-lock-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="PIN" />
+        <input id="naz-pin-repeat" class="naz-pin-lock-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="Ulangi PIN" />
+        <button id="naz-pin-submit" class="naz-pin-lock-btn" type="button">Simpan PIN</button>
+        <div id="naz-pin-msg" class="naz-pin-lock-msg" role="status" aria-live="polite"></div>
+      </div>`;
+    const input = root.querySelector<HTMLInputElement>("#naz-pin-input");
+    const repeat = root.querySelector<HTMLInputElement>("#naz-pin-repeat");
+    const submitBtn = root.querySelector<HTMLButtonElement>("#naz-pin-submit");
+    const msg = root.querySelector<HTMLElement>("#naz-pin-msg");
+    const setMsg = (text: string, isErr = false) => {
+      if (!msg) return;
+      msg.textContent = text;
+      msg.classList.toggle("err", isErr);
+    };
+    const strip = (el: HTMLInputElement | null) => {
+      if (el) el.value = el.value.replace(/[^0-9]/g, "");
+    };
+    input?.addEventListener("input", () => strip(input));
+    repeat?.addEventListener("input", () => strip(repeat));
+    const submit = async () => {
+      if (finished || !input || !repeat) return;
+      const pin = input.value.replace(/[^0-9]/g, "");
+      const again = repeat.value.replace(/[^0-9]/g, "");
+      if (!nazPinValidFormat(pin)) {
+        setMsg("PIN harus 4–6 angka.", true);
+        return;
+      }
+      if (pin !== again) {
+        setMsg("PIN ulangan tidak sama.", true);
+        repeat.value = "";
+        repeat.focus();
+        return;
+      }
+      await nazPinSave(pin);
+      if (finished) return;
+      finished = true;
+      resolve();
+    };
+    const onEnter = (ev: KeyboardEvent) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        void submit();
+      }
+    };
+    input?.addEventListener("keydown", onEnter);
+    repeat?.addEventListener("keydown", onEnter);
+    submitBtn?.addEventListener("click", () => {
+      void submit();
+    });
+    input?.focus();
+  });
+}
+
+async function nazShowPinUnlock(root: HTMLElement): Promise<void> {
+  const bioAvailable = await nazBiometricAvailable();
+  return new Promise<void>((resolve) => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (timer !== undefined) window.clearInterval(timer);
+      resolve();
+    };
+    root.innerHTML = `
+      <div class="naz-pin-lock">
+        <img class="naz-pin-lock-logo" src="/logos/nazarick-great-tomb-emas.svg" alt="Nazarick" />
+        <div class="naz-pin-lock-title">Masukkan PIN</div>
+        <div class="naz-pin-lock-sub">App terkunci demi keamanan Dewan.</div>
+        <input id="naz-pin-input" class="naz-pin-lock-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="PIN" />
+        <button id="naz-pin-submit" class="naz-pin-lock-btn" type="button">Buka</button>
+        ${bioAvailable ? `<button id="naz-pin-bio" class="naz-pin-lock-bio" type="button">Buka dengan biometrik</button>` : ""}
+        <div id="naz-pin-msg" class="naz-pin-lock-msg" role="status" aria-live="polite"></div>
+      </div>`;
+    const input = root.querySelector<HTMLInputElement>("#naz-pin-input");
+    const submitBtn = root.querySelector<HTMLButtonElement>("#naz-pin-submit");
+    const bioBtn = root.querySelector<HTMLButtonElement>("#naz-pin-bio");
+    const msg = root.querySelector<HTMLElement>("#naz-pin-msg");
+    const setMsg = (text: string, isErr = false) => {
+      if (!msg) return;
+      msg.textContent = text;
+      msg.classList.toggle("err", isErr);
+    };
+    const setLocked = (locked: boolean) => {
+      if (input) input.disabled = locked;
+      if (submitBtn) submitBtn.disabled = locked;
+      if (bioBtn) bioBtn.disabled = locked;
+    };
+    const startLockoutCountdown = () => {
+      const tick = () => {
+        const remain = nazPinLockRemainingMs();
+        if (remain <= 0) {
+          if (timer !== undefined) window.clearInterval(timer);
+          timer = undefined;
+          setLocked(false);
+          setMsg("");
+          input?.focus();
+          return;
+        }
+        setMsg(`Terlalu banyak percobaan salah. Terkunci ${Math.ceil(remain / 1000)} detik lagi.`, true);
+      };
+      setLocked(true);
+      tick();
+      timer = window.setInterval(tick, 1000);
+    };
+    const tryBiometric = async () => {
+      if (nazPinLockRemainingMs() > 0) return;
+      const ok = await nazBiometricAuthenticate();
+      if (finished) return;
+      if (ok) {
+        localStorage.removeItem(NAZ_PIN_FAIL_KEY);
+        finish();
+      } else {
+        setMsg("Biometrik gagal, pakai PIN.", true);
+      }
+    };
+    const submitPin = async () => {
+      if (finished || !input) return;
+      const pin = input.value.replace(/[^0-9]/g, "");
+      if (!nazPinValidFormat(pin)) {
+        setMsg("PIN harus 4–6 angka.", true);
+        return;
+      }
+      if (nazPinLockRemainingMs() > 0) {
+        startLockoutCountdown();
+        return;
+      }
+      const ok = await nazPinVerify(pin);
+      if (finished) return;
+      if (ok) {
+        localStorage.removeItem(NAZ_PIN_FAIL_KEY);
+        finish();
+        return;
+      }
+      input.value = "";
+      if (nazPinRecordFailure()) {
+        startLockoutCountdown();
+      } else {
+        const left = NAZ_PIN_MAX_FAIL - nazPinFailCount();
+        setMsg(`PIN salah. Sisa percobaan: ${left}.`, true);
+        input.focus();
+      }
+    };
+    input?.addEventListener("input", () => {
+      if (input) input.value = input.value.replace(/[^0-9]/g, "");
+    });
+    input?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        void submitPin();
+      }
+    });
+    submitBtn?.addEventListener("click", () => {
+      void submitPin();
+    });
+    bioBtn?.addEventListener("click", () => {
+      void tryBiometric();
+    });
+    if (nazPinLockRemainingMs() > 0) {
+      startLockoutCountdown();
+    } else if (bioAvailable && bioBtn) {
+      // Seperti v3: tawarkan biometrik otomatis begitu layar kunci tampil.
+      window.setTimeout(() => {
+        if (!finished) void tryBiometric();
+      }, 400);
+    } else {
+      input?.focus();
+    }
+  });
+}
+
+async function ensureAppUnlocked(): Promise<void> {
+  if (__NAZARICK_WEB__) return;
+  const root = document.querySelector<HTMLElement>("#app");
+  if (!root) return;
+  if (!nazPinIsSet()) {
+    await nazShowPinSetup(root);
+    return;
+  }
+  await nazShowPinUnlock(root);
+}
+
+/** Overlay pengaturan PIN dari tab Saya (ubah / matikan kunci, perlu PIN lama). */
+function openPinSettings(): void {
+  if (__NAZARICK_WEB__) return;
+  document.querySelector("#naz-pin-overlay")?.remove();
+  const overlay = document.createElement("div");
+  overlay.id = "naz-pin-overlay";
+  overlay.className = "naz-pin-lock";
+  const isSet = nazPinIsSet();
+  overlay.innerHTML = `
+    <button id="naz-pin-back" class="naz-pin-lock-back" type="button" aria-label="Kembali">‹ Kembali</button>
+    <img class="naz-pin-lock-logo" src="/logos/nazarick-great-tomb-emas.svg" alt="Nazarick" />
+    <div class="naz-pin-lock-title">Kunci PIN</div>
+    <div class="naz-pin-lock-sub">${isSet ? "Kunci PIN aktif · 5x salah terkunci 60 detik." : "Belum ada PIN. Buat PIN 4–6 angka untuk mengunci app."}</div>
+    ${isSet ? `<input id="naz-pin-current" class="naz-pin-lock-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="PIN saat ini" />` : ""}
+    <input id="naz-pin-input" class="naz-pin-lock-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="${isSet ? "PIN baru" : "PIN"}" />
+    <input id="naz-pin-repeat" class="naz-pin-lock-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="Ulangi PIN" />
+    <button id="naz-pin-save" class="naz-pin-lock-btn" type="button">${isSet ? "Ubah PIN" : "Simpan PIN"}</button>
+    ${isSet ? `<button id="naz-pin-disable" class="naz-pin-lock-bio" type="button">Matikan kunci</button>` : ""}
+    <div id="naz-pin-msg" class="naz-pin-lock-msg" role="status" aria-live="polite"></div>`;
+  document.body.appendChild(overlay);
+  const close = () => {
+    overlay.remove();
+    render();
+  };
+  const current = overlay.querySelector<HTMLInputElement>("#naz-pin-current");
+  const input = overlay.querySelector<HTMLInputElement>("#naz-pin-input");
+  const repeat = overlay.querySelector<HTMLInputElement>("#naz-pin-repeat");
+  const msg = overlay.querySelector<HTMLElement>("#naz-pin-msg");
+  const setMsg = (text: string, isErr = false) => {
+    if (!msg) return;
+    msg.textContent = text;
+    msg.classList.toggle("err", isErr);
+  };
+  const strip = (el: HTMLInputElement | null) => {
+    if (el) el.value = el.value.replace(/[^0-9]/g, "");
+  };
+  const closeSoon = () => {
+    window.setTimeout(() => {
+      if (overlay.isConnected) close();
+    }, 900);
+  };
+  overlay.querySelector("#naz-pin-back")?.addEventListener("click", close);
+  current?.addEventListener("input", () => strip(current));
+  input?.addEventListener("input", () => strip(input));
+  repeat?.addEventListener("input", () => strip(repeat));
+  overlay.querySelector("#naz-pin-save")?.addEventListener("click", () => {
+    void (async () => {
+      if (!input || !repeat) return;
+      if (isSet) {
+        const cur = (current?.value ?? "").replace(/[^0-9]/g, "");
+        if (!(await nazPinVerify(cur))) {
+          setMsg("PIN saat ini salah.", true);
+          return;
+        }
+      }
+      const pin = input.value.replace(/[^0-9]/g, "");
+      const again = repeat.value.replace(/[^0-9]/g, "");
+      if (!nazPinValidFormat(pin)) {
+        setMsg("PIN harus 4–6 angka.", true);
+        return;
+      }
+      if (pin !== again) {
+        setMsg("PIN ulangan tidak sama.", true);
+        return;
+      }
+      await nazPinSave(pin);
+      setMsg(isSet ? "PIN diubah." : "PIN tersimpan.");
+      closeSoon();
+    })();
+  });
+  overlay.querySelector("#naz-pin-disable")?.addEventListener("click", () => {
+    void (async () => {
+      const cur = (current?.value ?? "").replace(/[^0-9]/g, "");
+      if (!(await nazPinVerify(cur))) {
+        setMsg("PIN saat ini salah.", true);
+        return;
+      }
+      nazPinClear();
+      setMsg("Kunci dimatikan.");
+      closeSoon();
+    })();
+  });
+  input?.focus();
+}
+
 async function bootstrap(): Promise<void> {
+  await ensureAppUnlocked();
   await listen<ManagerSnapshot>("manager-state-changed", (event) => {
     const prevSnapshot = snapshot;
     const nextSnapshot = event.payload;

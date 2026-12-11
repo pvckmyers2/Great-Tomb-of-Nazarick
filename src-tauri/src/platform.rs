@@ -3774,6 +3774,9 @@ pub async fn probe_proxy_exit_ip(raw_proxy: &str) -> Option<(String, Option<Stri
 #[cfg(mobile)]
 pub use tauri_plugin_account_session as mobile;
 
+#[cfg(mobile)]
+pub use tauri_plugin_nazarick_biometric as biometric;
+
 #[cfg(test)]
 mod tests {
   use super::*;

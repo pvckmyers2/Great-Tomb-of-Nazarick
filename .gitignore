@@ -38,3 +38,5 @@ src-tauri/icons/*.icns
 dist-web
 web/data
 web/protocol-bridge/target
+src-tauri/plugins/nazarick-biometric/android/.tauri
+src-tauri/plugins/nazarick-biometric/.tauri

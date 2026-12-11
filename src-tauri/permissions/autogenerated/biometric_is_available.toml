@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-biometric-is-available"
+description = "Enables the biometric_is_available command without any pre-configured scope."
+commands.allow = ["biometric_is_available"]
+
+[[permission]]
+identifier = "deny-biometric-is-available"
+description = "Denies the biometric_is_available command without any pre-configured scope."
+commands.deny = ["biometric_is_available"]
