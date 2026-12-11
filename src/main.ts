@@ -1116,6 +1116,14 @@ let directSearchOpen = false;
 let directSearchQuery = "";
 let groupSearchOpen = false;
 let groupSearchQuery = "";
+// Agenda (panen v3->v1 butir 3): panel kecil antrean topik sesi di dalam Ruang
+// Dewan, bukan menu sendiri. Keadaan buka/tutup disimpan lokal; default
+// tertutup, sama seperti v3 (agenda_terbuka).
+const NAZ_AGENDA_OPEN_KEY = "nazarick_agenda_open";
+let nazAgendaOpen = false;
+try {
+  nazAgendaOpen = localStorage.getItem(NAZ_AGENDA_OPEN_KEY) === "1";
+} catch {}
 type DirectDraftAttachment = {
   name: string;
   mimeType: string;
@@ -11318,6 +11326,83 @@ function getLatestRoundCompletedReplies(
   return { userText: group.messages[lastUserIdx].content.trim(), replies };
 }
 
+// Agenda v1 (panen v3->v1 butir 3): antrean topik sesi dari mesin.
+// Di v1 tidak ada tabel Agenda — pesan Salim-sama di grup adalah topik sesi
+// (satu pesan = satu putaran, seperti getLatestRoundCompletedReplies di atas).
+// Status tiap topik diturunkan dari status balasan mesin, tanpa input manual
+// dan tanpa mengubah mesin sesi/data. Hanya 10 topik terbaru, urut kronologis.
+type NazAgendaStatus = "aktif" | "selesai" | "belum-dijawab";
+interface NazAgendaTopic {
+  id: string;
+  text: string;
+  createdAtMs: number;
+  status: NazAgendaStatus;
+}
+const NAZ_AGENDA_STATUS_LABEL: Record<NazAgendaStatus, string> = {
+  aktif: "Aktif",
+  selesai: "Selesai",
+  "belum-dijawab": "Belum dijawab",
+};
+function nazAgendaTopics(group: GroupChatRecord): NazAgendaTopic[] {
+  const userIdx: number[] = [];
+  group.messages.forEach((m, i) => {
+    if (m.role === "user" && m.content.trim()) userIdx.push(i);
+  });
+  const lastUserIdx = userIdx.length ? userIdx[userIdx.length - 1] : -1;
+  const recent = userIdx.slice(-10);
+  return recent.map((idx, pos) => {
+    const msg = group.messages[idx];
+    const endIdx = pos + 1 < recent.length ? recent[pos + 1] : group.messages.length;
+    const replies = group.messages.slice(idx + 1, endIdx);
+    const hasPending = replies.some(
+      (m) =>
+        m.role === "assistant" &&
+        (m.status === "queued" || m.status === "sending" || m.status === "streaming")
+    );
+    const hasDone = replies.some(
+      (m) => m.role === "assistant" && m.status === "done" && m.content.trim()
+    );
+    const status: NazAgendaStatus =
+      hasPending || idx === lastUserIdx
+        ? "aktif"
+        : hasDone
+          ? "selesai"
+          : "belum-dijawab";
+    const plain = nazStripMarkdown(msg.content.trim());
+    const text = plain.length > 90 ? `${plain.slice(0, 90)}…` : plain;
+    return { id: msg.id, text, createdAtMs: msg.createdAtMs, status };
+  });
+}
+
+// Panel Agenda kecil, read-only, di atas daftar pesan Ruang Dewan.
+// Meniru panel v3 (judul "Agenda · antrean kecil", antrean kosong bila belum
+// ada topik) — tanpa baris tambah manual v3: isi panel ini dari mesin saja.
+function nazAgendaPanelHtml(topics: NazAgendaTopic[]): string {
+  if (!nazAgendaOpen) return "";
+  const rows = topics.length
+    ? topics
+        .map(
+          (tp) => `
+          <li class="naz-agenda-item">
+            <span class="naz-agenda-dot st-${tp.status}" aria-hidden="true"></span>
+            <span class="naz-agenda-text">${escapeHtml(tp.text)}</span>
+            <span class="naz-agenda-meta">${escapeHtml(formatShortTime(tp.createdAtMs))} · ${NAZ_AGENDA_STATUS_LABEL[tp.status]}</span>
+          </li>`
+        )
+        .join("")
+    : `<li class="naz-agenda-empty">Belum ada topik sesi.</li>`;
+  return `
+    <section class="naz-agenda-panel" aria-label="Agenda">
+      <div class="naz-agenda-head">
+        <span class="naz-agenda-title">Agenda · antrean kecil</span>
+        <span class="naz-agenda-count">${topics.length} topik</span>
+      </div>
+      <ul class="naz-agenda-list">${rows}</ul>
+      <div class="naz-agenda-foot">Otomatis dari mesin · hanya baca</div>
+    </section>
+  `;
+}
+
 function renderGroupRightStage(state: ManagerSnapshot): string {
   const activeGroup = state.activeGroupId
     ? state.groupChats.find((g) => g.id === state.activeGroupId)
@@ -11696,6 +11781,12 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           .join("") + nazThinkingLineHtml;
 
   const isMobile = isMobilePlatform(state.platform);
+  // Agenda hanya di Ruang Dewan (bukan Pleiades): antrean topik sesi dari mesin.
+  const isNazDewan = activeGroup.name === "Dewan Nazarick";
+  const nazAgendaTopicsList = isNazDewan ? nazAgendaTopics(activeGroup) : [];
+  const nazAgendaToggleHtml = isNazDewan
+    ? `<button id="naz-agenda-toggle-btn" class="wx-toolbar-chip naz-agenda-toggle ${nazAgendaOpen ? "active" : ""}" type="button" title="Buka/tutup panel Agenda">Agenda${nazAgendaTopicsList.length ? ` (${nazAgendaTopicsList.length})` : ""} ${nazAgendaOpen ? "▴" : "▾"}</button>`
+    : "";
   // Nazarick khusus Muse: lencana channel QQ/WeChat dibuang (butir 1).
   const desktopImBadgesHtml = "";
   const desktopHeaderHtml = `
@@ -11854,6 +11945,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             </div>`
           : ""
       }
+      ${isNazDewan ? nazAgendaPanelHtml(nazAgendaTopicsList) : ""}
       <div class="group-messages" data-chat-scroll-key="group:${escapeHtml(activeGroup.id)}">${msgsHtml}</div>
       <div class="group-composer ${!isMobile ? "wx-group-composer" : ""}">
         ${
@@ -11868,6 +11960,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 <button class="workflow-mode-btn ${workflowMode === "commander" ? "active" : ""}" data-workflow-mode="commander" type="button">${tHtml("指挥官")}</button>
                 <button class="workflow-mode-btn ${workflowMode === "free_discussion" ? "active" : ""}" data-workflow-mode="free_discussion" type="button">${tHtml("自由讨论")}</button>
               </div>
+              ${nazAgendaToggleHtml}
               ${commanderSelectHtml}
               ${
                 workflowMode === "a2a_relay" || workflowMode === "commander"
@@ -11905,6 +11998,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             <button class="workflow-mode-btn ${workflowMode === "commander" ? "active" : ""}" data-workflow-mode="commander" type="button">${tHtml("指挥官")}</button>
                 <button class="workflow-mode-btn ${workflowMode === "free_discussion" ? "active" : ""}" data-workflow-mode="free_discussion" type="button">${tHtml("自由讨论")}</button>
           </div>
+          ${nazAgendaToggleHtml}
           ${commanderSelectHtml}
           ${workflowMode === "a2a_relay" || workflowMode === "commander" ? `
             <div class="workflow-hops-group">
@@ -13257,6 +13351,16 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (groupSearchOpen) {
       document.querySelector<HTMLInputElement>("#group-search-input")?.focus();
     }
+  });
+
+  // Agenda (panen v3->v1 butir 3): buka/tutup panel antrean topik sesi di
+  // Ruang Dewan; keadaan disimpan lokal agar bertahan ganti tampilan.
+  document.querySelector("#naz-agenda-toggle-btn")?.addEventListener("click", () => {
+    nazAgendaOpen = !nazAgendaOpen;
+    try {
+      localStorage.setItem(NAZ_AGENDA_OPEN_KEY, nazAgendaOpen ? "1" : "0");
+    } catch {}
+    rerenderPreservingScroll();
   });
 
   document.querySelector<HTMLInputElement>("#group-search-input")?.addEventListener("input", (ev) => {
